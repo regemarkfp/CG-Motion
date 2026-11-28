@@ -6,7 +6,7 @@ Oct 9, 2026 · @Ruan
 
 CG Motion is a timeline editor for CasparCG HTML templates, made by RegemarkFP. You design graphics with layers and keyframes, mark which text, pictures and colours CasparCG can change, and export each composition as a single HTML file that plays on air.
 
-This guide covers **version 1.3**. It is updated with every release; the release notes at the end list what changed.
+This guide covers **version 1.4**. It is updated with every release; the release notes at the end list what changed.
 
 ## Getting started
 
@@ -40,6 +40,15 @@ Everything works the same as on Windows. Settings and recent projects are kept i
 ### Installing on a Mac
 
 Open **CG Motion 1.1.0 arm64.dmg** (Apple Silicon) or **CG Motion 1.1.0 x64.dmg** (Intel) and drag CG Motion to Applications. CG Motion is not notarised by Apple, so the first time, right-click it in Applications, choose **Open**, then **Open** again (or allow it under **System Settings > Privacy & Security**).
+
+### Using CG Motion in a web browser
+
+CG Motion also runs in a web browser, with nothing to install: open the CG Motion website and click **Open in your browser**. It works in Chrome, Edge and other Chromium browsers (Firefox and Safari work too, with small differences in how text is measured).
+
+- The project you are working on is kept in that browser every few seconds, so closing the tab does not lose it. The start screen shows it under **Kept in this browser**; click it to carry on.
+- **Save** downloads the project as a `.cgm` file, and **Open project** reads one back, so you can move a project between the browser and the desktop app.
+- **Export template** downloads the template to your Downloads folder. To put templates on a web address instead, use **Publish templates to Vercel** (below).
+- The desktop app adds saving straight into folders, your installed fonts inside templates, and the live connection to a CasparCG server. The website's **Download** section has it for Windows, Mac and Linux.
 
 ### Updates and About
 
@@ -562,6 +571,19 @@ Set the server's address, port, channel and layer, then use the buttons to send 
 
 &#91;image: The CasparCG panel: server address, export folder and on-air buttons\]
 
+### Publishing templates to Vercel
+
+Vercel can host your templates at a web address, so a CasparCG server with internet loads them without copying files, and vMix or OBS can use them as browser sources. Vercel's free Hobby plan is enough.
+
+1. Choose **File > Publish templates to Vercel...** (or **Publish to Vercel...** in the CasparCG panel).
+2. The first time, CG Motion asks for a Vercel access token: sign in at vercel.com, open **Account settings > Tokens**, create a token for your account, copy it and paste it in. The desktop app saves it encrypted on this computer and only sends it to Vercel; **Forget token** removes it.
+3. Pick the **Account** and give the **Project** a name, for example `my-show-templates`. It becomes the address: `https://my-show-templates.vercel.app` (Vercel adds a few letters when the name is taken).
+4. Click **Publish**. Every template in the project is uploaded, and each gets its own address, for example `https://my-show-templates.vercel.app/Lower_third.html`. **Copy CasparCG command** copies a ready `CG 1-20 ADD 1 "https://..." 1`, and **Open the list of templates** shows all of them with their addresses.
+
+Publishing again replaces all the templates with their current versions, at the same addresses. If Vercel asks for a sign-in on the addresses (Vercel Authentication is switched on for new projects on some accounts), CasparCG would only get a login page: CG Motion checks this after publishing and offers **Make this project public**, which switches Vercel Authentication off for that project only. Anyone who has an address can then open that template, so do not publish anything private.
+
+In the CasparCG panel, once a project has been published, tick **Load the published web address instead of the file**: **Load** then adds the template from its web address, and Play, Next, Stop, Update and the invokes work as usual. Publish again after changes. Image slots that load pictures from a folder next to the template (Before `logos/`) need full web addresses for the pictures instead.
+
 ### Smooth playback
 
 1. **Optimise sequences for playback** (File menu, or the button in the Assets panel). Broadcast sequences are often full 1920x1080 pictures with a small graphic in them; this cuts every frame down to the part with pixels. The picture stays identical and plays much smoother. Save afterwards to keep it.
@@ -736,6 +758,7 @@ A new row is added here, newest first, with every release, listing what's new an
 
 | Version | Released | What's new | Fixes |
 | --- | --- | --- | --- |
+| 1.4 | 29 November 2026 | CG Motion in a web browser, hosted on Vercel, with the project kept in the browser between visits; a CG Motion website with download buttons for each computer and the release notes; File > Publish templates to Vercel, which puts every template at its own web address for CasparCG, vMix and OBS, and lets the CasparCG panel load them from there | In the browser version the New project form no longer asks for a folder it cannot use, and the start screen no longer lists recent files it cannot open. |
 | 1.3 | 19 November 2026 | Checks for a newer version when it starts, with a Download button for this computer's installer; an About menu with About CG Motion, Check for updates and a switch for the start-up check. Masks made from a plain shape are drawn as a clip, and layers next to each other that share such a mask are clipped together, so many masked layers play much more smoothly | A layer masked by a mask at 0 scale (for example at the start of a wipe that scales open) showed in full instead of hidden, then jumped to the mask once it grew. It now stays hidden until the mask has a size. |
 | 1.2 | 19 November 2026 | Duplicate compositions (the Dup button, Edit > Duplicate composition... or Ctrl+Shift+D), optionally with the pre-comps inside them, and Make composition unique for a single pre-comp layer | The Compositions list in the Assets panel no longer pushes the Main and Delete buttons out of sight on narrow panels: they are in the ⋯ menu (or a right-click on the row). |
 | 1.1 | 14 November 2026 | Linux version (AppImage and .deb) and Mac version (.dmg for Intel and Apple Silicon), all built on GitHub with the Windows files and published together as a release | On Linux the splash screen is a solid dark window, as desktops without a compositor drew its see-through corners black. The Linux build is now checked for missing editor files too, like the Windows build. |
