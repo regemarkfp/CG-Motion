@@ -29,7 +29,7 @@ var Api = {
   },
   readApp: function (rel) {
     if (N) return N.readApp(rel);
-    return fetch(rel === 'lottie' ? '../node_modules/lottie-web/build/player/lottie.min.js' : rel).then(function (r) { if (!r.ok) throw new Error('missing ' + rel); return r.text(); });
+    return fetch(rel === 'lottie' ? (window.__lottieSrc || '../node_modules/lottie-web/build/player/lottie.min.js') : rel).then(function (r) { if (!r.ok) throw new Error('missing ' + rel); return r.text(); });
   },
   openGuide: function () { if (N && N.openGuide) return N.openGuide(); window.open('../docs/CG Motion Guide.pdf', '_blank'); return Promise.resolve({ path: 'browser' }); },
   pickFolder: function () { return N ? N.pickFolder() : Promise.resolve(null); },
@@ -200,6 +200,21 @@ IO.showStart = function (newForm) {
       h('span', { class: 'grow' }),
       h('button', { text: 'Close', title: 'Back to the editor', onclick: IO.hideStart })
     ]));
+    if (!Api.desktop) {
+      /* the browser version: no recent files, but the project kept in this browser */
+      var keep = h('div', { class: 'start-list' });
+      box.appendChild(h('div', { class: 'ghead', text: 'Kept in this browser' }));
+      box.appendChild(keep);
+      box.appendChild(h('p', { class: 'hint', text: 'The browser version keeps the project you are working on in this browser, so it survives closing the tab. Save downloads a .cgm file to keep or move to another computer; Open project reads it back. The desktop app (About > Releases on GitHub) adds saving to folders, installed fonts in templates, and the live CasparCG connection.' }));
+      Web.get('autosave').then(function (r) {
+        if (!r) { keep.appendChild(h('p', { class: 'hint', text: 'Nothing yet. Start a project or open the tutorial.' })); return; }
+        keep.appendChild(h('div', { class: 'start-item', onclick: function () { if (IO.confirmLose()) Web.restore(); } }, [
+          h('div', { class: 'grow' }, [h('div', { class: 'start-name', text: r.name }), h('div', { class: 'hint', text: 'Continue where you left off' })]),
+          h('div', { class: 'hint r', text: (r.comps ? r.comps + ' template' + (r.comps > 1 ? 's' : '') + '  ·  ' : '') + new Date(r.at).toLocaleString() })
+        ]));
+      });
+      return;
+    }
     box.appendChild(h('div', { class: 'ghead', text: 'Recent projects' }));
     if (!rec.length) box.appendChild(h('p', { class: 'hint', text: 'Nothing here yet. Projects you create or open will be listed.' }));
     var list = h('div', { class: 'start-list' });
@@ -224,8 +239,10 @@ IO.showStart = function (newForm) {
     var err = h('p', { class: 'hint warn' });
     box.appendChild(h('div', { class: 'start-h' }, [h('div', { class: 'start-title', text: 'New project' })]));
     box.appendChild(name.el);
-    box.appendChild(h('div', { class: 'f' }, [h('label', { text: 'Project folder' }), folder.i, h('button', { text: 'Browse...', onclick: function () { Api.pickFolder().then(function (f) { if (f) folder.i.value = f; }); } })]));
-    box.appendChild(h('p', { class: 'hint', text: 'The project file is kept in this folder and every template is exported into it, named after its composition. Point it at (or inside) your CasparCG template folder to go straight to air.' }));
+    if (Api.desktop) {
+      box.appendChild(h('div', { class: 'f' }, [h('label', { text: 'Project folder' }), folder.i, h('button', { text: 'Browse...', onclick: function () { Api.pickFolder().then(function (f) { if (f) folder.i.value = f; }); } })]));
+      box.appendChild(h('p', { class: 'hint', text: 'The project file is kept in this folder and every template is exported into it, named after its composition. Point it at (or inside) your CasparCG template folder to go straight to air.' }));
+    } else box.appendChild(h('p', { class: 'hint', text: 'In the browser, exported templates and saved projects go to your Downloads folder, or publish the templates to a web address with File > Publish templates to Vercel.' }));
     box.appendChild(first.el);
     box.appendChild(h('div', { class: 'grid' }, [w.el, hh.el, fps.el, secs.el]));
     box.appendChild(h('p', { class: 'hint', text: 'Use 50 or 25 frames per second for PAL channels (1080i50, 1080p50, 1080p25); 60 or 30 for NTSC.' }));
@@ -563,7 +580,7 @@ Main.cmds = {
   snapT: function () { App.ui.snap = App.ui.snap === false; $('#snap').checked = App.ui.snap; },
   resetLayout: function () { Dock.reset(); },
   'new': IO.newProject, projects: function () { IO.showStart(); }, open: IO.open, save: function () { IO.save(false); }, saveas: function () { IO.save(true); }, 'export': function () { IO.exportTemplate(); }, exportOnly: function () { IO.exportTemplate(true); },
-  undo: App.undo, redo: App.redo, dup: App.duplicate, dupComp: function () { Panels.duplicateComp(App.compId); }, about: function () { Update.about(); }, checkUpdates: function () { Update.check(true); }, updAutoT: function () { Update.setAuto(!Update.auto()); UI.status(Update.auto() ? 'CG Motion checks for updates when it starts.' : 'Checking for updates at start-up is off. Use About > Check for updates.'); }, precomp: App.precompose, del: Main.del,
+  undo: App.undo, redo: App.redo, dup: App.duplicate, dupComp: function () { Panels.duplicateComp(App.compId); }, vercel: function () { Vercel.open(); }, about: function () { Update.about(); }, checkUpdates: function () { Update.check(true); }, updAutoT: function () { Update.setAuto(!Update.auto()); UI.status(Update.auto() ? 'CG Motion checks for updates when it starts.' : 'Checking for updates at start-up is off. Use About > Check for updates.'); }, precomp: App.precompose, del: Main.del,
   'null': function () { App.addLayer('null'); },
   table: function () { App.addLayer('table'); }, chart: function () { App.addLayer('chart'); }, crawl: function () { App.addLayer('crawl'); },
   repeat: function () {
@@ -689,5 +706,6 @@ Main.init = function () {
   if (N && N.booted) N.booted();
   /* look for a newer version on GitHub a few seconds after start-up (About > Check for updates when CG Motion starts) */
   if (N && !window.__test && Update.auto()) setTimeout(function () { Update.check(false); }, 4000);
+  Web.start();
 };
 window.addEventListener('DOMContentLoaded', Main.init);

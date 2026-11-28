@@ -672,9 +672,22 @@ Panels.caspar = function (el) {
   var tplId = IO.templatesFor(App.compId)[0], tplName = IO.asComp(tplId, function () { return IO.safeName(); });
   function tplData() { return IO.asComp(tplId, function () { return Panels.sampleData(); }); }
   var name = ((cp.prefix || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '') ? (cp.prefix || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '') + '/' : '') + tplName;
+  /* templates published to Vercel can be loaded by their web address instead of a file in the template folder */
+  var web = App.project.vercel && App.project.vercel.url;
+  el.appendChild(h('div', { class: 'ghead', text: 'Web address (Vercel)' }));
+  el.appendChild(h('div', { class: 'pbar' }, [pbtn('Publish to Vercel...', function () { Vercel.open(); }, 'Upload every template of the project to Vercel, so CasparCG loads them from a web address')]));
+  if (web) {
+    var wcb = h('input', { type: 'checkbox', checked: !!cp.useWeb });
+    wcb.addEventListener('change', function () { cp.useWeb = wcb.checked; App.commit(); Panels.build && Panels.build(); });
+    el.appendChild(h('label', { class: 'chk' }, [wcb, h('span', { text: ' Load the published web address (' + web + ') instead of the file' })]));
+    if (cp.useWeb) name = web + encodeURI(tplName + '.html');
+  } else el.appendChild(h('p', { class: 'hint', text: 'Publish once to load templates from a web address on any CasparCG server with internet, without copying files.' }));
   el.appendChild(h('div', { class: 'ghead', text: 'On air: ' + name + (tplId !== App.compId ? '  (the template that uses "' + App.comp().name + '")' : '') }));
   el.appendChild(h('div', { class: 'pbar' }, [
-    pbtn('Export + load', function () {
+    (web && cp.useWeb) ? pbtn('Load', function () {
+      Panels.send(['CG ' + addr + ' ADD 1 "' + name + '" 0 "' + Panels.amcpEscape(JSON.stringify(tplData())) + '"']);
+    }, 'Loads the published web address on the channel (not yet playing). Publish again after changes.', 'primary') : null,
+    (web && cp.useWeb) ? null : pbtn('Export + load', function () {
       if (!App.project.exportFolder) { UI.status('Choose the export folder first.'); return; }
       IO.exportTo(App.project.exportFolder).then(function () {
         return Panels.send(['CG ' + addr + ' ADD 1 "' + name + '" 0 "' + Panels.amcpEscape(JSON.stringify(tplData())) + '"']);
