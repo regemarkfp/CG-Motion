@@ -13,3 +13,7 @@ test/
 *.log
 .DS_Store
 Thumbs.db
+
+# the web version (built by tools/build-web.js, published by Vercel)
+dist-web/
+.vercel/

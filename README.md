@@ -64,6 +64,16 @@ On a 64-bit Linux PC with Node.js 20 or newer, run `bash build-linux.sh` in the 
 
 From the folder, `bash start-cg-motion.sh` runs CG Motion without building (add `--safe` for safe mode). GitHub also builds both Linux files on every upload (see below), so a Linux PC is not needed to make them.
 
+### On the web (Vercel)
+
+The repository builds a website on Vercel: the CG Motion page with download buttons (`tools/web-index.html`) at `/`, the editor in the browser at `/app/`, and the guide at `/docs/`. `vercel.json` tells Vercel to run `node tools/build-web.js`, which writes everything into `dist-web` (Lottie player included). To set it up once: sign in at vercel.com with GitHub, **Add New > Project**, import `regemarkfp/CG-Motion`, and click **Deploy** (the settings come from vercel.json). From then on every upload to main updates the website. A custom domain such as `cgmotion.regemarkfp.com` can be added under the project's **Settings > Domains**. To try it locally: `node tools/build-web.js`, then serve `dist-web` with any web server (for example `npx serve dist-web`).
+
+In the browser the editor keeps the open project in IndexedDB (`app/js/web.js`); Save and Export download files.
+
+### Publishing templates to Vercel
+
+File > Publish templates to Vercel (`app/js/vercel.js`) uploads every template of the project to a Vercel project through the Vercel REST API (`/v2/files`, then a production deployment with `/v13/deployments`) and shows each template's address and a `CG ADD` command. The desktop app keeps the access token encrypted with Electron's safeStorage (`vercel-token` in the settings folder) and makes the API calls itself (`vercelApi` in main.js), so the editor window never holds the token; the browser version keeps it in localStorage. After publishing it checks that the first template opens without a sign-in and offers to switch off Vercel Authentication for that project (`ssoProtection: null`).
+
 ### Updates
 
 CG Motion checks the latest GitHub release a few seconds after it starts (main.js `latestRelease`, app/js/update.js) and offers the installer for the computer it runs on. About > Check for updates... checks by hand; About > Check for updates when CG Motion starts switches the start-up check off. It only opens pages and downloads under github.com/regemarkfp/CG-Motion, and installs nothing itself.

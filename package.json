@@ -1,6 +1,6 @@
 {
   "name": "cg-motion",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Timeline-based editor for CasparCG HTML templates",
   "homepage": "https://regemarkfp.com/software/cg-motion",
   "main": "main.js",
@@ -26,7 +26,7 @@
   "build": {
     "appId": "com.cgmotion.editor",
     "productName": "CG Motion",
-    "copyright": "Copyright \u00a9 2026 RegemarkFP",
+    "copyright": "Copyright © 2026 RegemarkFP",
     "directories": {
       "output": "dist",
       "buildResources": "build"

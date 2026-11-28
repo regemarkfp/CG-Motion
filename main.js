@@ -206,6 +206,65 @@ ipcMain.handle('openGuide', async () => {
   }
   return { error: 'The guide (' + name + ') was not found next to CG Motion.' };
 });
+/* ---------- Vercel: publishing templates to a web address ----------
+   The access token is kept encrypted (the system keychain via safeStorage) in the settings folder and is only
+   ever sent to api.vercel.com; the editor window never gets it back. */
+const VERCEL_FILE = path.join(app.getPath('userData'), 'vercel-token');
+function vercelToken() {
+  try {
+    const raw = fs.readFileSync(VERCEL_FILE);
+    const { safeStorage } = require('electron');
+    if (raw.slice(0, 4).toString() === 'enc:') return safeStorage.decryptString(raw.slice(4));
+    return raw.slice(4).toString('utf8');
+  } catch (e) { return ''; }
+}
+ipcMain.handle('vercelToken', async (e, op, value) => {
+  const { safeStorage } = require('electron');
+  if (op === 'has') return !!vercelToken();
+  if (op === 'clear') { try { fs.unlinkSync(VERCEL_FILE); } catch (er) {} return true; }
+  if (op === 'set') {
+    const t = String(value || '').trim();
+    if (!t) return false;
+    fs.mkdirSync(path.dirname(VERCEL_FILE), { recursive: true });
+    const enc = safeStorage.isEncryptionAvailable();
+    fs.writeFileSync(VERCEL_FILE, Buffer.concat([Buffer.from(enc ? 'enc:' : 'raw:'), enc ? safeStorage.encryptString(t) : Buffer.from(t, 'utf8')]), { mode: 0o600 });
+    return true;
+  }
+  return false;
+});
+/* one call to the Vercel API: { method, path: '/v13/deployments', query: {}, json: {}, bytes: Uint8Array, headers: {} } */
+ipcMain.handle('vercelApi', async (e, o) => {
+  const token = vercelToken();
+  if (!token) return { status: 0, error: 'No Vercel access token saved yet.' };
+  const p = String(o && o.path || '');
+  if (!/^\/v\d+\/[A-Za-z0-9_\-\/.]*$/.test(p)) return { status: 0, error: 'Not a Vercel API path.' };
+  const q = new URLSearchParams();
+  Object.keys(o.query || {}).forEach((k) => { if (o.query[k] != null && o.query[k] !== '') q.set(k, String(o.query[k])); });
+  const headers = Object.assign({ Authorization: 'Bearer ' + token }, o.headers || {});
+  let body;
+  if (o.bytes) { body = Buffer.from(o.bytes); headers['Content-Type'] = 'application/octet-stream'; }
+  else if (o.json !== undefined) { body = JSON.stringify(o.json); headers['Content-Type'] = 'application/json'; }
+  try {
+    const { net } = require('electron');
+    const r = await net.fetch('https://api.vercel.com' + p + (q.toString() ? '?' + q : ''), { method: o.method || 'GET', headers, body });
+    const text = await r.text();
+    let json = null; try { json = text ? JSON.parse(text) : null; } catch (er) {}
+    return { status: r.status, json, text: json ? '' : text.slice(0, 500) };
+  } catch (er) { return { status: 0, error: er.message }; }
+});
+/* is a published page open to everyone? (CasparCG cannot sign in to Vercel) */
+ipcMain.handle('probeUrl', async (e, url) => {
+  const u = String(url || '');
+  if (!/^https:\/\/[a-z0-9.\-]+\.vercel\.app\//i.test(u)) return { status: 0 };
+  try {
+    const { net } = require('electron');
+    const r = await net.fetch(u, { method: 'GET', headers: { 'Cache-Control': 'no-cache' } });
+    /* a protected page answers 401, or sends you on to a Vercel sign-in page */
+    const same = new URL(r.url || u).host === new URL(u).host;
+    return { status: r.ok && same ? 200 : (r.status === 200 ? 401 : r.status), url: r.url };
+  } catch (er) { return { status: 0, error: er.message }; }
+});
+
 /* ---------- updates: the newest release on GitHub, and opening its pages in the browser ---------- */
 const UPDATE_REPO = 'regemarkfp/CG-Motion';
 ipcMain.handle('latestRelease', async () => {
@@ -222,7 +281,7 @@ ipcMain.handle('latestRelease', async () => {
 /* only CG Motion's own GitHub pages and downloads are opened from here */
 ipcMain.handle('openExternal', async (e, url) => {
   const u = String(url || '');
-  if (!/^https:\/\/github\.com\/regemarkfp\/CG-Motion(\/|$)/.test(u)) return false;
+  if (!/^https:\/\/github\.com\/regemarkfp\/CG-Motion(\/|$)/.test(u) && !/^https:\/\/(vercel\.com\/|[a-z0-9.\-]+\.vercel\.app\/)/i.test(u)) return false;
   await shell.openExternal(u);
   return true;
 });
