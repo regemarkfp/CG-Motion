@@ -6,7 +6,7 @@ Oct 9, 2026 · @Ruan
 
 CG Motion is a timeline editor for CasparCG HTML templates, made by RegemarkFP. You design graphics with layers and keyframes, mark which text, pictures and colours CasparCG can change, and export each composition as a single HTML file that plays on air.
 
-This guide covers **version 1.4**. It is updated with every release; the release notes at the end list what changed.
+This guide covers **version 1.5**. It is updated with every release; the release notes at the end list what changed.
 
 ## Getting started
 
@@ -691,9 +691,18 @@ Opening an After Effects or Fusion file in CG Motion shows these steps.
 
 &#91;image: Affinity file imported: each artboard a composition, Affinity's own preview in the report\]
 
+### Choosing the artboards
+
+Before anything is imported, a window lists every artboard in the file with its size and how many layers it has, next to Affinity's own preview. Tick the ones you want: each ticked artboard becomes its own composition.
+
+- Artboards the same size as the project (the size of its main composition, for example 1920 × 1080) are marked **project size** and are ticked to start with. Tick any others too; they keep their own size.
+- **Project size only**, **All** and **None** tick quickly. Artboards with nothing on them are marked **empty**; artwork that sits outside every artboard is listed as its own line.
+- **Where to:** **Add them to this project** puts the new compositions next to the ones you have (names that are already used get a number), so you can bring designs into a show you are already building. **Start a new project with them** replaces the open project (it asks first when there are unsaved changes). When CG Motion has just started and nothing is open yet, a new project is chosen for you.
+- Adding to the project can be undone with **Undo**.
+
 ### What comes across
 
-- **Artboards:** each artboard becomes its own composition at the artboard's size, so a file of several graphics becomes several templates. A page without artboards becomes one composition.
+- **Artboards:** each artboard you tick becomes its own composition at the artboard's size, so a file of several graphics becomes several templates. A page without artboards becomes one composition.
 - **Layers and groups:** each becomes a null layer that its layers follow, keeping opacity, blend mode and visibility. Empty groups are left out.
 - **Text:** artistic and frame text become editable text with the same font, weight, size, colour, alignment, rotation and line breaks. Each one is a CasparCG field named after the layer, or after its text when the layer has no name.
 - **Shapes:** plain rectangles (with round corners) and ellipses with a solid fill and centred stroke become CG Motion shapes, so their colour stays editable. Other shapes, curves, gradients and dashed strokes are drawn into pictures at the document's resolution.
@@ -758,6 +767,7 @@ A new row is added here, newest first, with every release, listing what's new an
 
 | Version | Released | What's new | Fixes |
 | --- | --- | --- | --- |
+| 1.5 | 9 December 2026 | Affinity import asks which artboards to bring in: every artboard is listed with its size, those the size of the project are ticked, and the chosen ones can be added to the open project as new compositions or start a new project | Importing an Affinity file no longer throws away the open project: it can now be added to it, and Undo takes the import back out. |
 | 1.4 | 29 November 2026 | CG Motion in a web browser, hosted on Vercel, with the project kept in the browser between visits; a CG Motion website with download buttons for each computer and the release notes; File > Publish templates to Vercel, which puts every template at its own web address for CasparCG, vMix and OBS, and lets the CasparCG panel load them from there | In the browser version the New project form no longer asks for a folder it cannot use, and the start screen no longer lists recent files it cannot open. |
 | 1.3 | 19 November 2026 | Checks for a newer version when it starts, with a Download button for this computer's installer; an About menu with About CG Motion, Check for updates and a switch for the start-up check. Masks made from a plain shape are drawn as a clip, and layers next to each other that share such a mask are clipped together, so many masked layers play much more smoothly | A layer masked by a mask at 0 scale (for example at the start of a wipe that scales open) showed in full instead of hidden, then jumped to the mask once it grew. It now stays hidden until the mask has a size. |
 | 1.2 | 19 November 2026 | Duplicate compositions (the Dup button, Edit > Duplicate composition... or Ctrl+Shift+D), optionally with the pre-comps inside them, and Make composition unique for a single pre-comp layer | The Compositions list in the Assets panel no longer pushes the Main and Delete buttons out of sight on narrow panels: they are in the ⋯ menu (or a right-click on the row). |
