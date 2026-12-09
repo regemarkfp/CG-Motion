@@ -86,7 +86,7 @@ IO.explain = function (title, text) {
   host.appendChild(bg); bg.querySelector('button').focus();
 };
 IO.importAffinity = function () {
-  if (!IO.confirmLose()) return;
+  /* no "lose changes?" question here: the import window can add the artboards to this project */
   UI.pickFiles('.af,.afphoto,.afdesign,.afpub,.aftemplate').then(function (fs) {
     if (!fs.length) return;
     fs[0].arrayBuffer().then(function (b) { IO.openOther({ path: fs[0].name, bytes: new Uint8Array(b) }); });

@@ -232,9 +232,11 @@ AFI.stats = function (n) {
 /* ---------- conversion ---------- */
 AFI.convert = async function (u8, name, opts) {
   opts = opts || {};
-  var A = AF.archive(u8), thumb = AF.thumbnail(A), notes = [], seen = {}, M = null, failure = '';
+  var A = opts.scan ? null : AF.archive(u8), thumb = opts.scan ? opts.scan.thumb : AF.thumbnail(A), notes = [], seen = {}, M = opts.scan ? opts.scan.model : null, failure = opts.scan ? opts.scan.failure : '';
   function note(s) { if (!seen[s]) { seen[s] = 1; notes.push(s); } }
-  try { M = await AF.model(A, { decodeImage: AFI.decodeImage }); } catch (e) { failure = e.message; }
+  if (!opts.scan) { try { M = await AF.model(A, { decodeImage: AFI.decodeImage }); } catch (e) { failure = e.message; } }
+  /* opts.only: the artboards (and loose artwork) chosen in the import window, by key; none given = everything */
+  function wanted(key) { return !opts.only || !!opts.only[key]; }
   var p = App.blankProject(), stats = { layers: 0, texts: 0, groups: 0, assets: 0, shapes: 0, pictures: 0, fields: {}, fonts: {}, mattes: 0, comps: 0 };
   p.name = name; p.assets = {}; p.actions = []; p.imported = { from: 'Affinity' }; p.comps = [];
   var uid = 0; function nid(pre) { return pre + Date.now().toString(36).slice(-4) + '_' + (uid++); }
@@ -427,7 +429,7 @@ AFI.convert = async function (u8, name, opts) {
 
   var collapseAt = 12;
   if (M) {
-    var total = 0; M.spreads.forEach(function (sp) { sp.nodes.forEach(function (n) { total += AFI.stats(n).leaves; }); });
+    var total = 0; M.spreads.forEach(function (sp, si) { sp.nodes.forEach(function (n, ni) { if (wanted(n.kind.t === 'artboard' ? 'ab:' + si + ':' + ni : 'loose:' + si)) total += AFI.stats(n).leaves; }); });
     if (total > 150) collapseAt = 1;
     for (var si = 0; si < M.spreads.length; si++) for (var ni = 0; ni < M.spreads[si].nodes.length; ni++) await AFI.prep(M.spreads[si].nodes[ni]);
     M.warnings.forEach(note);
@@ -435,6 +437,7 @@ AFI.convert = async function (u8, name, opts) {
       var boards = sp.nodes.filter(function (n) { return n.kind.t === 'artboard'; }), loose = sp.nodes.filter(function (n) { return n.kind.t !== 'artboard'; });
       var multi = M.spreads.length > 1;
       boards.slice().reverse().forEach(function (ab) {
+        if (!wanted('ab:' + si + ':' + sp.nodes.indexOf(ab))) return;
         var r = ab.kind.rect, comp = newComp(ab.name || ('Artboard ' + (stats.comps + 1)), r[2] - r[0], r[3] - r[1]);
         var ctx = { parent: '', ox: r[0], oy: r[1], opMul: 1, hidden: false, matte: '' };
         emit(comp, ab.children, ctx);
@@ -444,7 +447,7 @@ AFI.convert = async function (u8, name, opts) {
           one(comp, bgNode, ctx);
         }
       });
-      if (loose.length || !boards.length) {
+      if ((loose.length || !boards.length) && wanted('loose:' + si)) {
         var b = sp.bounds, label = boards.length ? name + ' (outside the artboards)' : (multi ? name + ' - page ' + (si + 1) : name);
         var comp = newComp(label, b[2] - b[0], b[3] - b[1]);
         emit(comp, loose, { parent: '', ox: b[0], oy: b[1], opMul: 1, hidden: false, matte: '' });
@@ -453,7 +456,8 @@ AFI.convert = async function (u8, name, opts) {
     });
     if (M.spreads.some(function (s) { return s.pages.length > 1; })) note('Facing pages were imported as one composition per spread.');
   }
-  if (M && !p.comps.some(function (c) { return c.layers.length; })) note('This document has no visible artwork to import.');
+  if (M && !p.comps.some(function (c) { return c.layers.length; })) note(opts.only ? 'The chosen artboards have no visible artwork.' : 'This document has no visible artwork to import.');
+  if (M && !p.comps.length) throw new Error('Nothing was chosen to import.');
   if (!M) {
     /* the document could not be read: use the picture Affinity stores of itself */
     if (!thumb) throw new Error(failure || 'Nothing in this Affinity file could be imported.');
@@ -496,15 +500,128 @@ AFI.showReport = function (name, rep) {
   var b = bg.querySelector('.modal-btns button'); if (b) b.focus();
 };
 
+/* ---------- choosing what to import ---------- */
+/* reads the file once and lists what can become a composition: every artboard, and artwork outside the artboards */
+AFI.scan = async function (u8) {
+  var A = AF.archive(u8), out = { thumb: AF.thumbnail(A), model: null, failure: '', items: [] };
+  try { out.model = await AF.model(A, { decodeImage: AFI.decodeImage }); } catch (e) { out.failure = e.message; return out; }
+  var multi = out.model.spreads.length > 1;
+  out.model.spreads.forEach(function (sp, si) {
+    var loose = [];
+    sp.nodes.forEach(function (n, ni) {
+      if (n.kind.t !== 'artboard') { loose.push(n); return; }
+      var r = n.kind.rect, st = AFI.stats(n);
+      out.items.push({ key: 'ab:' + si + ':' + ni, name: n.name || 'Artboard', w: Math.round(r[2] - r[0]), h: Math.round(r[3] - r[1]), layers: st.leaves, texts: st.text, board: true, page: multi ? si + 1 : 0 });
+    });
+    var boards = sp.nodes.length - loose.length;
+    if (loose.length || !boards) {
+      var b = sp.bounds, lv = 0; loose.forEach(function (n) { lv += AFI.stats(n).leaves; });
+      out.items.push({ key: 'loose:' + si, name: boards ? 'Artwork outside the artboards' : (multi ? 'Page ' + (si + 1) : 'The whole page'), w: Math.round(b[2] - b[0]), h: Math.round(b[3] - b[1]), layers: lv, texts: 0, board: false, page: multi ? si + 1 : 0 });
+    }
+  });
+  /* Affinity lists artboards front to back; show them top of the layers panel first, as Affinity does */
+  out.items.reverse();
+  return out;
+};
+/* is the open project untouched (the empty composition a new start-up gives)? then it can simply be replaced */
+AFI.pristine = function () {
+  var p = App.project;
+  return !App.dirty && !App.path && p.comps.length === 1 && !p.comps[0].layers.length && !Object.keys(p.assets || {}).length;
+};
+/* the import window: tick the artboards to bring in; the ones the size of the project are ticked to start with */
+AFI.choose = function (name, scan) {
+  return new Promise(function (resolve) {
+    var host = UI.doc.body, root = App.comp(App.project.rootComp), W = root.w, H = root.h, rows = [];
+    function done(v) { if (bg.parentNode) host.removeChild(bg); resolve(v); }
+    var list = h('div', { class: 'af-list' }), count = h('span', { class: 'hint' });
+    var dest = h('select', {}, [h('option', { value: 'add', text: 'Add them to this project (' + App.project.name + ')' }), h('option', { value: 'new', text: 'Start a new project with them' })]);
+    dest.value = AFI.pristine() ? 'new' : 'add';
+    function refresh() {
+      var n = rows.filter(function (r) { return r.cb.checked; }).length;
+      count.textContent = n + ' of ' + rows.length + ' chosen';
+      go.disabled = !n; go.textContent = n ? 'Import ' + n + ' composition' + (n === 1 ? '' : 's') : 'Import';
+    }
+    scan.items.forEach(function (it) {
+      var match = it.w === W && it.h === H, empty = !it.layers;
+      var cb = h('input', { type: 'checkbox', checked: match });
+      cb.addEventListener('change', refresh);
+      var tags = [];
+      if (match) tags.push(h('span', { class: 'af-tag ok', text: 'project size' }));
+      if (empty) tags.push(h('span', { class: 'af-tag', text: 'empty' }));
+      if (!it.board) tags.push(h('span', { class: 'af-tag', text: 'not an artboard' }));
+      list.appendChild(h('label', { class: 'af-row' + (match ? ' match' : '') }, [cb,
+        h('span', { class: 'af-name', text: it.name + (it.page ? '  (page ' + it.page + ')' : '') }),
+        h('span', { class: 'af-size', text: it.w + ' × ' + it.h }),
+        h('span', { class: 'hint', text: empty ? 'no layers' : it.layers + ' layer' + (it.layers === 1 ? '' : 's') + (it.texts ? ', ' + it.texts + ' text' : '') })
+      ].concat(tags)));
+      rows.push({ it: it, cb: cb, match: match });
+    });
+    function pick(f) { rows.forEach(function (r) { r.cb.checked = f(r); }); refresh(); }
+    var go = h('button', { class: 'primary', onclick: function () {
+      var only = {}; rows.forEach(function (r) { if (r.cb.checked) only[r.it.key] = true; });
+      done({ only: only, mode: dest.value });
+    } });
+    var nMatch = rows.filter(function (r) { return r.match; }).length;
+    var thumb = scan.thumb ? h('img', { class: 'af-thumb', src: URL.createObjectURL(new Blob([scan.thumb], { type: 'image/png' })), alt: 'Affinity preview' }) : null;
+    var bg = h('div', { class: 'modal-bg' }, h('div', { class: 'modal wide af-choose' }, [
+      h('div', { class: 'modal-title', text: 'Import from Affinity: ' + name }),
+      h('p', { class: 'hint', text: 'Each artboard you tick becomes its own composition. Artboards the size of this project (' + W + ' × ' + H + ') are ticked' + (nMatch ? '' : ', but none of them is that size') + '; tick any others you want, they keep their own size.' }),
+      h('div', { class: 'af-body' }, [list, thumb]),
+      h('div', { class: 'pbar' }, [
+        pbtn('Project size only', function () { pick(function (r) { return r.match; }); }, 'Tick the artboards that are ' + W + ' × ' + H),
+        pbtn('All', function () { pick(function () { return true; }); }),
+        pbtn('None', function () { pick(function () { return false; }); }),
+        h('span', { class: 'grow' }), count
+      ]),
+      h('div', { class: 'f' }, [h('label', { text: 'Where to' }), dest]),
+      h('div', { class: 'modal-btns' }, [h('button', { text: 'Cancel', onclick: function () { done(null); } }), go])
+    ]));
+    bg.addEventListener('keydown', function (e) { e.stopPropagation(); if (e.key === 'Escape') done(null); });
+    host.appendChild(bg);
+    refresh();
+    go.focus();
+  });
+};
+/* adds an imported project's compositions and pictures to the open project */
+AFI.merge = function (imp) {
+  var p = App.project, made = [];
+  Object.keys(imp.assets || {}).forEach(function (k) { p.assets[k] = imp.assets[k]; });
+  imp.comps.forEach(function (c) {
+    if (p.comps.some(function (x) { return x.id === c.id; })) c.id = 'c' + Math.random().toString(36).slice(2, 9);
+    c.name = App.compNameFree ? App.compNameFree(c.name) : c.name;
+    c.fps = App.comp(p.rootComp).fps || c.fps;
+    p.comps.push(c); made.push(c);
+  });
+  UI.installFonts();
+  App.commit();
+  if (made.length) App.openComp(made[0].id); else App.emit('project');
+  return made;
+};
+
 AFI.open = function (bytes, path, opts) {
+  opts = opts || {};
   var name = String(path || 'Affinity file').replace(/^.*[\\\/]/, '').replace(/\.(af|afphoto|afdesign|afpub|aftemplate)$/i, '');
   UI.status('Reading Affinity file...', true);
-  return AFI.convert(bytes, name, opts).then(function (r) {
-    App.load(r.project, null);
-    App.setDirty(true);
-    AFI.last = r.report;
-    UI.status('Imported "' + name + '" from Affinity: ' + r.report.summary);
-    if (!window.__test) AFI.showReport(name, r.report);
-    return r;
+  return AFI.scan(bytes).then(function (scan) {
+    /* nothing could be read: the old route imports the preview picture as a new project */
+    var ask = (!window.__test || opts.ask) && !opts.all && scan.model && scan.items.length > 0;
+    return (ask ? AFI.choose(name, scan) : Promise.resolve({ only: null, mode: opts.mode || 'new' })).then(function (pick) {
+      if (!pick) { UI.status('Affinity import cancelled.'); return null; }
+      if (pick.mode === 'new' && !AFI.pristine() && !IO.confirmLose()) return null;
+      UI.status('Importing from Affinity...', true);
+      return AFI.convert(bytes, name, { scan: scan, only: pick.only }).then(function (r) {
+        if (pick.mode === 'add') {
+          var made = AFI.merge(r.project);
+          r.report.summary = 'Added ' + made.map(function (c) { return '"' + c.name + '"'; }).join(', ') + ' to the project: ' + r.report.summary;
+        } else {
+          App.load(r.project, null);
+          App.setDirty(true);
+        }
+        AFI.last = r.report;
+        UI.status('Imported "' + name + '" from Affinity: ' + r.report.summary);
+        if (!window.__test) AFI.showReport(name, r.report);
+        return r;
+      });
+    });
   });
 };
