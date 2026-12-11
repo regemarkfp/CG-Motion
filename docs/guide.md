@@ -6,7 +6,7 @@ Oct 9, 2026 · @Ruan
 
 CG Motion is a timeline editor for CasparCG HTML templates, made by RegemarkFP. You design graphics with layers and keyframes, mark which text, pictures and colours CasparCG can change, and export each composition as a single HTML file that plays on air.
 
-This guide covers **version 1.6**. It is updated with every release; the release notes at the end list what changed.
+This guide covers **version 1.7**. It is updated with every release; the release notes at the end list what changed.
 
 ## Getting started
 
@@ -164,7 +164,8 @@ Every graphic is built from layers; add them with the toolbar, the **Layer** men
 | Image sequence | Assets > + Sequence (select all frames) | Converted to WebP and optimised automatically; plays once, loops or ping-pongs |
 | Lottie | Assets > + Lottie | Lottie text layers can be filled from CasparCG |
 | Composition | Assets > Compositions > + | A whole composition inside another one; can run on its own timeline |
-| Null | Toolbar > Null | Invisible; used as a parent to move several layers together |
+| Null | Toolbar > Null | Invisible; used as a parent to move several layers together, or as a group |
+| Bar graph | Layer > New bar graph | A value out of a maximum, with slant, anchor and two colours. See Bar graphs |
 | Table | Toolbar > Table | Rows and cells from text, Excel or CasparCG |
 | Chart | Toolbar > Chart | Worm, manhattan, bars, pie and donut |
 | Crawl | Toolbar > Crawl | A scrolling ticker with separators between items |
@@ -172,6 +173,18 @@ Every graphic is built from layers; add them with the toolbar, the **Layer** men
 ### Common layer settings
 
 Every layer has a name, **In** and **Out** frames, a parent, a blend mode, transform (position, scale, rotation, skew, anchor, opacity), a crop mask and effects. Hide a layer with the eye in the timeline and lock it with the lock.
+
+**If empty** (in the layer settings) hides the layer whenever a field is empty: pick the field from the list. On air the layer stays hidden until that field arrives with something in it, so a logo slot, a sponsor tag or a second line only shows when there is something to show, and templates don't need extra on/off fields. In the editor the layer hides when the field's test value is cleared to nothing.
+
+### Bar graphs
+
+**Layer > New bar graph** adds a bar that shows a **Value** out of a **Maximum**. It is a shape, so it has a size, stroke and corner radius like any other.
+
+- **From**: the bar grows from the left, from the right, or from the centre both ways.
+- **Value 2** adds a second part in its own colour straight after the first, for example the two batters in a partnership. **Track** is the colour of the part that is not filled.
+- **Slant** leans both ends by that many pixels (a negative number leans them the other way); the edge of the fill leans with them.
+- **Grow %** grows the bar in: keyframe it from 0 to 100.
+- Map **Value**, **Value 2** and **Maximum** to fields under **CasparCG variables**. Add **Glide** and the bar eases to a new value on air, or use a **Formula** (see Mapping any property to a field) such as `max(runs1, runs2)` for the maximum.
 
 ### Tables
 
@@ -386,6 +399,16 @@ Parenting makes one layer follow another; masks let any layer shape another, lik
 
 Children follow the parent's position, rotation and scale, but not its skew: skewing a parent leaves its children upright.
 
+### Groups
+
+Select layers and choose **Layer > Group selected layers** (Ctrl+G). They are parented to a new null set as a group. A group passes on more than a parent does:
+
+- Its **opacity**: fade the group and everything inside fades with it.
+- Its **In** and **Out** frames and its visibility: the layers inside show only while the group does.
+- **Clip the layers inside to a box**: the group's crop mask becomes a box that the layers inside are clipped to. It starts the size of what is inside. Move, resize or animate it under **Crop mask** for wipes and reveals, without hidden copies of shapes as mattes.
+
+Any null can be made a group by ticking **Group** in its settings.
+
 ### Masks (mattes)
 
 - Under **Matte**, choose **Mask with** and any other layer in the composition. The masked layer only shows where the mask layer is.
@@ -445,6 +468,12 @@ Cell fields are applied on top of the main field, so you can send a new table an
 Under **CasparCG variables** in the inspector, map any property of a layer to a field: position, size, opacity, colours, visibility, font, alignment, in and out frames and more.
 
 - **Set** uses the value sent; **Add** and **Multiply** change the designed value (useful for nudges or fades).
+- **Formula** works the value out. For example `297 + (n - 1) * (640 / rows)` puts each copy of a repeater lower down, spread by the number of rows sent in the field `rows`. A formula can use:
+  - `v`, the value of the field above (leave the field empty when the formula doesn't need one);
+  - `base`, the value the layer was designed with;
+  - `n`, the copy number in a repeater; `count`, how many copies show; and `pitch`, the space each copy gets;
+  - any other name, which is read from the CasparCG field of that name;
+  - `+ - * / %`, brackets, `min( )`, `max( )`, `round( )`, `floor( )`, `ceil( )`, `abs( )`, `clamp(x, low, high)` and `a > b ? yes : no`.
 - **Glide** eases to a new value over a number of frames instead of jumping.
 
 ### Shared colours
@@ -454,6 +483,9 @@ In the **Colours** panel, make shared colours (for example team colours), link l
 ### Repeaters
 
 **Repeater** in the toolbar turns the selected layers into rows or columns, each copy with its own numbered fields: a field called `name` becomes `name1`, `name2` and so on. Send plain `name` to set all copies at once, and type `{#}` in a text to show the copy's number. A **Copies shown** field lets CasparCG choose how many rows appear. Use it for line-ups and full pagers.
+
+- **Put the number anywhere in a field name** with `#`: `r#_pos` becomes `r1_pos`, `r2_pos` and so on, the way RFP Manager names its standings fields.
+- **Fill a fixed height** (or width, for columns): the copies shown share an area of that size instead of sitting a fixed distance apart, so a log of 3 teams and one of 10 fill the same box. **Copies: Scale to fit** also shrinks or grows each copy to its share. For finer control, give a plate's height the formula `pitch - 4` and a text's size `min(40, pitch * 0.55)`.
 
 ### Text animation (letters, words, lines)
 
@@ -496,6 +528,8 @@ Renaming a layer renames its field too, as long as the field still has the name 
 ### Testing in the Control panel
 
 The **Control** panel plays the template in the viewer exactly as CasparCG would: **Play**, **Next**, **Stop**, each invoke, and every field with a test value. **Copy JSON** copies the test values; **Back to editing** returns to the timeline.
+
+**Sample data**: **Load data file...** fills the test values from a JSON file, the XML CasparCG receives (for example saved from RFP Manager) or lines of `name = value`. **Keep as sample data** saves the test values with the project, so they load every time it opens and you design with real names. Sample data stays in the project and is left out of exported templates.
 
 &#91;image: The Control panel: Play, Next and Stop, the editable fields with test values, and an invoke\]
 
@@ -585,6 +619,16 @@ Vercel can host your templates at a web address, so a CasparCG server with inter
 Publishing again replaces all the templates with their current versions, at the same addresses. If Vercel asks for a sign-in on the addresses (Vercel Authentication is switched on for new projects on some accounts), CasparCG would only get a login page: CG Motion checks this after publishing and offers **Make this project public**, which switches Vercel Authentication off for that project only. Anyone who has an address can then open that template, so do not publish anything private.
 
 In the CasparCG panel, once a project has been published, tick **Load the published web address instead of the file**: **Load** then adds the template from its web address, and Play, Next, Stop, Update and the invokes work as usual. Publish again after changes. Image slots that load pictures from a folder next to the template (Before `logos/`) need full web addresses for the pictures instead.
+
+### OGraf graphics
+
+**File > Export as OGraf graphic...** turns the template into an EBU OGraf graphic, so it runs in any OGraf renderer or controller, not only CasparCG. Each template gets its own folder, `OGraf/<name>/`, in the project folder; the browser version downloads a `<name>.ograf.zip` instead. The folder holds:
+
+- `<name>.ograf.json`, the manifest: name, size and frame rate, the data form, steps and custom actions.
+- `<name>.mjs`, the graphic itself, with the runtime, fonts, images, sequences and Lottie inside.
+- `<name>.png`, a still of the hold frame as the thumbnail (desktop app).
+
+Play and Next become OGraf steps, one per stop marker; Stop, Update and the invokes work as they do in CasparCG. The fields become the data form, with their defaults. If the renderer's resolution differs from the composition, the graphic is scaled to fit.
 
 ### Smooth playback
 
@@ -752,6 +796,7 @@ If the editor hasn't finished starting after 12 seconds, CG Motion asks what to 
 | Ctrl+C / Ctrl+V | Copy / paste layers or keyframes |
 | Ctrl+D | Duplicate |
 | Ctrl+Shift+C | Pre-compose |
+| Ctrl+G | Group the selected layers |
 | Ctrl+Shift+D | Duplicate the open composition |
 | Delete | Delete the selected layers or keyframes |
 | Ctrl+Z / Ctrl+Shift+Z | Undo / redo |
@@ -771,6 +816,7 @@ A new row is added here, newest first, with every release, listing what's new an
 
 | Version | Released | What's new | Fixes |
 | --- | --- | --- | --- |
+| 1.7 | 11 December 2026 | Export as OGraf graphic (EBU OGraf v1: manifest, graphic and thumbnail); bar graph layers (value and maximum, second value, slant, grows from left, right or centre); groups that fade, show and clip the layers inside (Ctrl+G); formulas on mapped properties; repeaters that fill a fixed height for any number of rows, and # in field names (r#_pos); If empty hides a layer while its field is empty; sample data kept with the project and loaded from JSON or CasparCG XML files | The Control panel now lists the numbered fields of repeaters. STOP before the last stop marker plays the animation backwards from where it is instead of jumping to the last marker first (the old way is a composition option). A line break inside data from CasparCG no longer loses the whole update. |
 | 1.6 | 9 December 2026 | Affinity artboards the shape of the project but another size (16000 × 9000 for a 1920 × 1080 project) are scaled to the project size; the fonts an Affinity file uses are added to the project from this computer's fonts or Google Fonts; Add fonts used in the Assets panel does the same for any project | Affinity files designed at a large size came in as huge compositions: slow to import (half a minute), with the biggest artwork left out and fonts falling back to others. They now come in at the project size in a few seconds, complete, with their own fonts. |
 | 1.5 | 9 December 2026 | Affinity import asks which artboards to bring in: every artboard is listed with its size, those the size of the project are ticked, and the chosen ones can be added to the open project as new compositions or start a new project | Importing an Affinity file no longer throws away the open project: it can now be added to it, and Undo takes the import back out. |
 | 1.4 | 29 November 2026 | CG Motion in a web browser, hosted on Vercel, with the project kept in the browser between visits; a CG Motion website with download buttons for each computer and the release notes; File > Publish templates to Vercel, which puts every template at its own web address for CasparCG, vMix and OBS, and lets the CasparCG panel load them from there | In the browser version the New project form no longer asks for a folder it cannot use, and the start screen no longer lists recent files it cannot open. |
