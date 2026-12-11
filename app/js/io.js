@@ -379,7 +379,7 @@ IO.exportProject = function (compId) {
   out.name = App.comp(compId).name; out.rootComp = compId; out.comps = comps; out.assets = assets;
   out.actions = (p.actions || []).filter(function (a) { return (!a.target || a.target === 'main') ? (!a.comp || a.comp === compId) : !!ids[a.target]; });
   delete out.imported;
-  delete out.exportFolder; delete out.caspar;
+  delete out.exportFolder; delete out.caspar; delete out.sample;
   return out;
 };
 
@@ -667,6 +667,27 @@ Main.cmds = {
   'new': IO.newProject, projects: function () { IO.showStart(); }, open: IO.open, save: function () { IO.save(false); }, saveas: function () { IO.save(true); }, 'export': function () { IO.exportTemplate(); }, exportOnly: function () { IO.exportTemplate(true); },
   undo: App.undo, redo: App.redo, dup: App.duplicate, dupComp: function () { Panels.duplicateComp(App.compId); }, vercel: function () { Vercel.open(); }, about: function () { Update.about(); }, checkUpdates: function () { Update.check(true); }, updAutoT: function () { Update.setAuto(!Update.auto()); UI.status(Update.auto() ? 'CG Motion checks for updates when it starts.' : 'Checking for updates at start-up is off. Use About > Check for updates.'); }, precomp: App.precompose, del: Main.del,
   'null': function () { App.addLayer('null'); },
+  bar: function () { App.addBar(); },
+  group: function () {
+    var sel = App.selLayers(), c = App.comp();
+    if (!sel.length) { UI.status('Select the layers to group first.'); return; }
+    var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    sel.forEach(function (L) { var it = Stage.item(L.id); if (!it) return; var b = Stage.bbox(it); x0 = Math.min(x0, b[0]); y0 = Math.min(y0, b[1]); x1 = Math.max(x1, b[2]); y1 = Math.max(y1, b[3]); });
+    if (!isFinite(x0)) { x0 = 0; y0 = 0; x1 = c.w; y1 = c.h; }
+    var n = 1; while (c.layers.some(function (L) { return L.name === 'Group ' + n; })) n++;
+    var top = Math.min.apply(null, sel.map(function (L) { return c.layers.indexOf(L); }));
+    var parents = {}; sel.forEach(function (L) { parents[L.parent || ''] = 1; });
+    var shared = Object.keys(parents).length === 1 ? Object.keys(parents)[0] : '';
+    var G = App.newLayer('null', { name: 'Group ' + n, group: true, p: { x: Math.round((x0 + x1) / 2), y: Math.round((y0 + y1) / 2), ax: 0, ay: 0 } });
+    c.layers.splice(top, 0, G);
+    Stage.render();
+    if (shared && sel.every(function (L) { return L.id !== shared; })) Inspector.setParent(G, shared);
+    Stage.render();
+    sel.forEach(function (L) { Inspector.setParent(L, G.id); });
+    App.sel = [G.id]; App.selKeys = [];
+    App.commit(); App.emit('sel');
+    UI.status('Grouped ' + sel.length + ' layer' + (sel.length === 1 ? '' : 's') + ' under "' + G.name + '". Fade, move or scale the group and they follow; tick "Clip the layers inside to a box" to clip them.');
+  },
   table: function () { App.addLayer('table'); }, chart: function () { App.addLayer('chart'); }, crawl: function () { App.addLayer('crawl'); },
   repeat: function () {
     var sel = App.selLayers(), c = App.comp();
@@ -707,6 +728,7 @@ Main.key = function (e) {
     else if (lk === 'd') { e.preventDefault(); if (e.shiftKey) Panels.duplicateComp(App.compId); else App.duplicate(); }
     else if (lk === 'c') { if (e.shiftKey) { e.preventDefault(); App.precompose(); } else App.copy(); }
     else if (lk === 'v') { e.preventDefault(); App.paste(); }
+    else if (lk === 'g') { e.preventDefault(); Main.cmds.group(); }
     else if (lk === 'a') { e.preventDefault(); App.sel = App.comp().layers.map(function (L) { return L.id; }); App.emit('sel'); }
     else if (k === '[') { e.preventDefault(); App.moveLayers(1); }
     else if (k === ']') { e.preventDefault(); App.moveLayers(-1); }

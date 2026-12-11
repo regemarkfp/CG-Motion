@@ -35,7 +35,7 @@ Timeline.setZoom = function (v) {
 };
 
 Timeline.rowProps = function (L) {
-  var basic = ['x', 'y', 'w', 'h', 'sx', 'sy', 'rot', 'op'], all = PROPS.transform.concat(PROPS[L.type] || [], PROPS.mask, PROPS.fx);
+  var basic = ['x', 'y', 'w', 'h', 'sx', 'sy', 'rot', 'op'], all = PROPS.transform.concat(App.typeProps(L), PROPS.mask, PROPS.fx);
   return all.filter(function (n) { return (basic.indexOf(n) >= 0 && !((n === 'w' || n === 'h') && !App.isSized(L))) || !!L.a[n]; });
 };
 

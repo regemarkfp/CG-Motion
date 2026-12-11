@@ -276,7 +276,6 @@ Panels.suffixes = function () {
       var next = L.keySuffix ? list.map(function (ps) { return { s: ps.s + L.keySuffix, n: ps.n }; }) : list;
       if (L.rep && L.rep.on) {
         var n = Math.max(1, Math.min(100, Math.round(+L.rep.n || 1))), first = L.rep.first == null ? 1 : Math.round(+L.rep.first || 0);
-        next = [];
         var base = next; next = [];
         base.forEach(function (ps) { for (var k = 0; k < n; k++) next.push({ s: ps.s + (ps.s ? '_' : '') + (first + k), n: first + k }); });
       }
@@ -289,11 +288,13 @@ Panels.suffixes = function () {
 Panels.fieldList = function () {
   var out = [], seen = {}, suf = Panels.suffixes();
   function add(key, o) { if (key && !seen[key]) { seen[key] = 1; o.key = key; out.push(o); } }
+  /* the name a field gets in a copy: a # is replaced by the copy number (r#_pos is r1_pos), otherwise the number is added (pos1) */
+  function fk(key, sx) { if (!key) return ''; return key.indexOf('#') >= 0 ? key.split('#').join(sx.n == null ? '' : sx.n) : key + sx.s; }
   function eachLayer(fn) {
     App.project.comps.forEach(function (c) { (suf[c.id] || []).forEach(function (sx) { c.layers.forEach(function (L) { fn(L, sx); }); }); });
   }
   eachLayer(function (L, sx) {
-    if (L.key) add(L.key + sx.s, { kind: L.type === 'image' ? 'image' : 'text', def: L.type === 'text' ? String(L.text || '').split('{#}').join(sx.n == null ? '' : sx.n) : (L.type === 'table' ? (L.rows || '') : (L.type === 'chart' ? (L.data || '') : (L.type === 'crawl' ? (L.text || '') : ''))), hint: L.name + (L.type === 'image' ? ' - picture' : (L.type === 'table' ? ' - table rows' : (L.type === 'chart' ? ' - chart data' : (L.type === 'crawl' ? ' - crawl items' : ' - text')))), copy: sx.n });
+    if (L.key) add(fk(L.key, sx), { kind: L.type === 'image' ? 'image' : 'text', def: L.type === 'text' ? String(L.text || '').split('{#}').join(sx.n == null ? '' : sx.n) : (L.type === 'table' ? (L.rows || '') : (L.type === 'chart' ? (L.data || '') : (L.type === 'crawl' ? (L.text || '') : ''))), hint: L.name + (L.type === 'image' ? ' - picture' : (L.type === 'table' ? ' - table rows' : (L.type === 'chart' ? ' - chart data' : (L.type === 'crawl' ? ' - crawl items' : ' - text')))), copy: sx.n });
     if (L.key && L.cells !== false && !sx.s && (L.type === 'table' || L.type === 'chart' || L.type === 'crawl')) RT.cellFields(L).forEach(function (cf) { add(L.key + '_' + cf.s, { kind: cf.colour ? 'colour' : 'text', def: cf.colour ? String(RT.normColor(cf.def) || cf.def).slice(0, 7) : cf.def, hint: L.name + ' - ' + cf.hint, cell: true }); });
     if (L.tex && L.tex.cgKey && !sx.s) {
       var tk = L.tex.cgKey, T = L.tex;
@@ -305,21 +306,22 @@ Panels.fieldList = function () {
         add(tk + '_' + f[0], { kind: f[0] === 'color' ? 'colour' : (/^(opacity|size|speed|dir|angle|x|y|zoom)$/.test(f[0]) ? 'number' : 'value'), def: f[0] === 'color' ? (RT.normColor(f[2]) || '#ffffff').slice(0, 7) : f[2], hint: L.name + ' - texture ' + f[1], cell: true });
       });
     }
-    (L.bindings || []).forEach(function (b) { add(b.key && b.key + sx.s, { kind: 'lottie text', def: '', hint: L.name + ' - ' + b.layer, copy: sx.n }); });
-    if (L.type === 'comp' && L.rep && L.rep.on && L.rep.countKey) add(L.rep.countKey + sx.s, { kind: 'number', def: String(L.rep.n), hint: L.name + ' - copies shown' });
+    (L.bindings || []).forEach(function (b) { add(fk(b.key, sx), { kind: 'lottie text', def: '', hint: L.name + ' - ' + b.layer, copy: sx.n }); });
+    if (L.type === 'comp' && L.rep && L.rep.on && L.rep.countKey) add(fk(L.rep.countKey, sx), { kind: 'number', def: String(L.rep.n), hint: L.name + ' - copies shown' });
   });
   (App.project.swatches || []).forEach(function (s) { add(s.key, { kind: 'colour', def: s.color.slice(0, 7), hint: s.name + ' - shared colour' }); });
   eachLayer(function (L, sx) {
     for (var k in (L.bind || {})) {
       var bd = L.bind[k];
-      if (!bd.key || seen[bd.key + sx.s]) continue;
+      if (bd.mode === 'expr') RT.exprFields(bd.expr).forEach(function (nm) { add(nm, { kind: 'number', def: '', hint: L.name + ' - used in the formula for ' + (LABELS[k] || k) }); });
+      if (!bd.key || seen[fk(bd.key, sx)]) continue;
       var kind = RT.COLOR_PROPS[k] ? 'colour' : (RT.BOOLS[k] ? 'toggle' : (RT.DEF.hasOwnProperty(k) || RT.NUMS[k] ? 'number' : 'value')), def;
       if (kind === 'colour') def = String(RT.baseProp(L, k, 0, App.project)).slice(0, 7);
       else if (kind === 'toggle') { var cv = k.indexOf('tex.') === 0 ? (L.tex || {})[k.slice(4)] : L[k]; def = cv === false || (k !== 'visible' && !cv) ? '0' : '1'; }
-      else if (RT.DEF.hasOwnProperty(k)) def = bd.mode === 'add' ? '0' : (bd.mode === 'mul' ? '1' : String(Math.round(RT.baseProp(L, k, App.time, App.project) * 100) / 100));
+      else if (RT.DEF.hasOwnProperty(k)) def = bd.mode === 'add' || bd.mode === 'expr' ? (bd.mode === 'expr' ? '' : '0') : (bd.mode === 'mul' ? '1' : String(Math.round(RT.baseProp(L, k, App.time, App.project) * 100) / 100));
       else if (k.indexOf('tex.') === 0) { var tv = (L.tex || {})[k.slice(4)]; def = tv == null ? '' : String(tv); }
       else def = L[k] == null ? '' : String(L[k]);
-      add(bd.key + sx.s, { kind: kind, def: def, hint: L.name + ' - ' + k });
+      add(fk(bd.key, sx), { kind: kind, def: def, hint: L.name + ' - ' + k });
     }
   });
   return out.sort(function (a, b) { return natCmp(a.key, b.key); });
@@ -426,6 +428,9 @@ Panels.control = function (el) {
   if (fields.length) {
     el.appendChild(h('div', { class: 'pbar' }, [
       pbtn('Clear test values', function () { App.testData = {}; Stage.render(); Panels.build(); }),
+      pbtn('Keep as sample data', function () { App.project.sample = JSON.parse(JSON.stringify(App.testData)); App.commit(); UI.status(Object.keys(App.project.sample).length + ' test values kept with the project. They load whenever it opens (they are not part of the exported templates).'); }, 'Saves these test values with the project, so you design with real names every time it opens'),
+      App.project.sample && Object.keys(App.project.sample).length ? pbtn('Load sample data', function () { App.testData = JSON.parse(JSON.stringify(App.project.sample)); Stage.render(); Panels.build(); }, 'Puts the sample data kept with the project back in the boxes') : null,
+      pbtn('Load data file...', function () { Panels.loadDataFile(); }, 'Fill the boxes from a JSON file or the XML CasparCG sends (for example saved from RFP Manager)'),
       pbtn('Copy JSON', function () { UI.copy(JSON.stringify(Panels.sampleData())); UI.status('Field data copied as JSON.'); }),
       pbtn('Export CSV', function () { IO.exportCSV(); }, 'Save the list of variables of this template as a CSV file (for RFP Manager or a spreadsheet)'),
       pbtn('Export PDF', function () { IO.exportVariablesPDF(); }, 'A PDF sheet of every template in this project: a still frame, its fields and its invokes')
@@ -518,7 +523,7 @@ Panels.colours = function (el) {
     key.addEventListener('change', function () { s.key = key.value.replace(/[^A-Za-z0-9_]/g, ''); App.commit(); });
     function apply(prop, label) {
       return pbtn(label, function () {
-        App.selLayers().forEach(function (L) { if (PROPS[L.type] && PROPS[L.type].indexOf(prop) >= 0) { L.link = L.link || {}; L.link[prop] = s.id; } });
+        App.selLayers().forEach(function (L) { if (App.typeProps(L).indexOf(prop) >= 0) { L.link = L.link || {}; L.link[prop] = s.id; } });
         App.commit();
       }, 'Link the ' + label.toLowerCase() + ' of the selected layer(s) to this colour');
     }
@@ -706,4 +711,43 @@ Panels.caspar = function (el) {
     })));
   }
   el.appendChild(h('pre', { class: 'log', text: Panels.log.join('\n') || 'Server replies appear here.' }));
+};
+
+/* reads test data from a file: JSON ({"f0":"Name"}), CasparCG's XML (<templateData><componentData id="f0"><data id="text" value="Name"/>...)
+   or lines of name=value / name: value */
+Panels.parseDataText = function (txt) {
+  txt = String(txt || '').replace(/^\uFEFF/, '').trim();
+  var out = {}, m;
+  if (/^[\[{]/.test(txt)) {
+    var o = JSON.parse(txt);
+    if (Array.isArray(o)) o = o[0] || {};
+    for (var k in o) out[k] = o[k] == null ? '' : (typeof o[k] === 'object' ? JSON.stringify(o[k]) : String(o[k]));
+    return out;
+  }
+  if (/^</.test(txt)) {
+    var doc = new DOMParser().parseFromString(txt, 'text/xml');
+    Array.prototype.forEach.call(doc.getElementsByTagName('componentData'), function (cd) {
+      var d = cd.getElementsByTagName('data')[0];
+      if (cd.getAttribute('id')) out[cd.getAttribute('id')] = d ? (d.getAttribute('value') || '') : '';
+    });
+    return out;
+  }
+  txt.split(/\r?\n/).forEach(function (line) { if ((m = /^\s*([A-Za-z0-9_#]+)\s*[=:]\s*(.*)$/.exec(line))) out[m[1]] = m[2]; });
+  return out;
+};
+Panels.loadDataFile = function () {
+  UI.pickFiles('.json,.xml,.txt,application/json,text/xml,text/plain').then(function (fs) {
+    if (!fs[0]) return;
+    var r = new FileReader();
+    r.onload = function () {
+      var o;
+      try { o = Panels.parseDataText(r.result); } catch (e) { UI.status('That file could not be read as data: ' + e.message); return; }
+      var n = Object.keys(o).length;
+      if (!n) { UI.status('No fields found in ' + fs[0].name + '.'); return; }
+      for (var k in o) App.testData[k] = o[k];
+      Stage.render(); Panels.build();
+      UI.status(n + ' field' + (n === 1 ? '' : 's') + ' loaded from ' + fs[0].name + '. Use "Keep as sample data" to keep them with the project.');
+    };
+    r.readAsText(fs[0]);
+  });
 };

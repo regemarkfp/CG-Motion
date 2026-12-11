@@ -378,7 +378,8 @@ Inspector.build = function () {
     grid([la('start', 'In', 'number'), la('end', 'Out', 'number')]),
     full([attr('Parent', 'select', function () { return L.parent || ''; }, function (v) { each(function (x) { if (x.id !== v) Inspector.setParent(x, v); }); }, { options: [['', 'None']].concat(others) })]),
     L.parent ? Inspector.pinRow(layers) : null,
-    full([la('blend', 'Blend', 'select', { options: ['normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn', 'hard-light', 'soft-light', 'difference', 'exclusion'].map(function (b) { return [b, b]; }) })])
+    full([la('blend', 'Blend', 'select', { options: ['normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn', 'hard-light', 'soft-light', 'difference', 'exclusion'].map(function (b) { return [b, b]; }) })]),
+    full([la('emptyKey', 'If empty', 'select', { options: [['', 'Never']].concat(Inspector.baseKeys(L).map(function (k) { return [k, 'Field ' + k + ' is empty' + (k === L.key ? ' (this layer\u2019s)' : '')]; })) })])
   ]);
 
   var usedBy = c.layers.filter(function (o) { return RT.matteSpecs(o).some(function (q) { return q.id === L.id; }) || (o.tex && o.tex.on && (o.tex.masks || []).some(function (q) { return q.id === L.id; })); });
@@ -563,9 +564,22 @@ Inspector.build = function () {
       ]));
     }
   }
-  if (L.type === 'shape') {
+  if (L.type === 'shape' && L.shape === 'bar') {
+    section('Bar graph', [
+      full([la('shape', 'Type', 'select', { options: [['rect', 'Rectangle'], ['ellipse', 'Ellipse'], ['bar', 'Bar graph']] })]),
+      grid([num('barVal', 'Value', { min: 0 }), num('barVal2', 'Value 2', { min: 0 }), num('barMax', 'Maximum', { min: 0 })]),
+      grid([la('anchor', 'From', 'select', { options: [['left', 'Left'], ['right', 'Right'], ['center', 'Centre (both ways)']] }), num('slant', 'Slant'), num('prog', 'Grow %', { min: 0, max: 100 })]),
+      full([color('fill', 'Bar')]),
+      full([color('fill2', 'Value 2 part')]),
+      full([color('bg', 'Track')]),
+      grid([num('w', 'Width', { min: 0 }), num('h', 'Height', { min: 0 }), num('radius', 'Radius', { min: 0 })]),
+      full([color('stroke', 'Stroke')]),
+      grid([num('strokeW', 'Stroke W', { min: 0 })]),
+      h('p', { class: 'hint', text: 'The bar fills Value out of Maximum, starting at the side it grows from. Value 2 adds a second part in its own colour straight after it (for example two batters in one partnership). Slant leans the ends in pixels (negative leans the other way). Animate Grow in from 0 to 100 to grow the bar in. Map Value, Value 2 and Maximum to fields under CasparCG variables, with Glide to make the bar ease to a new value on air.' })
+    ]);
+  } else if (L.type === 'shape') {
     section('Shape', [
-      full([la('shape', 'Type', 'select', { options: [['rect', 'Rectangle'], ['ellipse', 'Ellipse']].concat(L.shape === 'poly' ? [['poly', 'Custom outline (imported)']] : []) })]),
+      full([la('shape', 'Type', 'select', { options: [['rect', 'Rectangle'], ['ellipse', 'Ellipse'], ['bar', 'Bar graph']].concat(L.shape === 'poly' ? [['poly', 'Custom outline (imported)']] : []) })]),
       full([color('fill', 'Fill')]),
       grid([num('w', 'Width', { min: 0 }), num('h', 'Height', { min: 0 }), L.shape === 'ellipse' ? null : num('radius', 'Radius', { min: 0 })]),
       full([la('gradient', 'Gradient fill', 'check')]),
@@ -611,6 +625,14 @@ Inspector.build = function () {
     }
     section(TYPE_NAMES[kind], kids);
   }
+  if (L.type === 'null') {
+    var kidsOf = c.layers.filter(function (o) { var p = o, d = 0; while (p && p.parent && d < 12) { if (p.parent === L.id) return true; p = c.layers.filter(function (q) { return q.id === p.parent; })[0]; d++; } return false; });
+    section('Group', [
+      full([attr('Group: the layers inside fade and show with it', 'check', function () { return !!L.group; }, function (v) { each(function (x) { if (x.type === 'null') x.group = v; }); })]),
+      L.group ? full([attr('Clip the layers inside to a box', 'check', function () { return !!(L.mask && L.mask.on); }, function (v) { each(function (x) { Inspector.groupClipOn(x, v); }); })]) : null,
+      h('p', { class: 'hint', text: L.group ? 'Layers parented to this null (' + (kidsOf.length ? kidsOf.length + ': ' + kidsOf.slice(0, 4).map(function (o) { return o.name; }).join(', ') + (kidsOf.length > 4 ? '...' : '') : 'none yet, set their Parent to this null') + ') move, scale, rotate, fade and appear with it. Its In and Out frames apply to them too.' + (L.mask && L.mask.on ? ' The clip box is the crop mask below; move it and animate it like any crop mask (a growing box makes a reveal).' : '') : 'Tick to make this null a group: everything parented to it then also fades with its opacity and shows only between its In and Out frames, and can be clipped to a box.' })
+    ]);
+  }
   if (L.type === 'comp') {
     section('Composition layer', [
       full([btn('Open composition', function () { App.openComp(L.comp); })]),
@@ -629,7 +651,11 @@ Inspector.build = function () {
         return h('div', {}, [
           h('div', { class: 'grid' }, [ra('Copies', 'n', 'number'), ra('Direction', 'dir', 'select', { options: [['v', 'Down (rows)'], ['h', 'Across (columns)']] }), ra('Spacing', 'gap', 'number'), ra('Stagger', 'stagger', 'number'), ra('First no.', 'first', 'number')]),
           h('div', { class: 'full' }, [ra('Copies shown field', 'countKey', 'text', { placeholder: 'optional, e.g. rows' })]),
-          h('p', { class: 'hint', text: 'Every copy looks the same but has its own fields: a field called "name" inside becomes name' + (L.rep.first == null ? 1 : L.rep.first) + ', name' + ((L.rep.first == null ? 1 : +L.rep.first) + 1) + ', ... Send plain "name" to set all copies at once. Type {#} in any text to show the copy number. Spacing is the distance in pixels from one copy to the next, Stagger delays each copy by that many frames, and the optional field sets how many copies show on air.' })
+          h('div', { class: 'full' }, [attr('Fill a fixed ' + (L.rep.dir === 'h' ? 'width' : 'height') + ' (spacing follows the copies shown)', 'check', function () { return !!L.rep.fill; }, function (v) {
+            each(function (x) { if (!x.rep) return; x.rep.fill = v; if (v && !x.rep.area) { var sc = App.comp(x.comp); x.rep.area = Math.round(sc ? (x.rep.dir === 'h' ? sc.w + (+x.rep.gap || 0) * (x.rep.n - 1) : sc.h + (+x.rep.gap || 0) * (x.rep.n - 1)) : 500); } if (v && !x.rep.fit) x.rep.fit = 'none'; });
+          })]),
+          L.rep.fill ? h('div', { class: 'grid' }, [ra(L.rep.dir === 'h' ? 'Area width' : 'Area height', 'area', 'number'), ra('Copies', 'fit', 'select', { options: [['none', 'Keep their size'], ['scale', 'Scale to fit']] })]) : null,
+          h('p', { class: 'hint', text: 'Every copy looks the same but has its own fields: a field called "name" inside becomes name' + (L.rep.first == null ? 1 : L.rep.first) + ', name' + ((L.rep.first == null ? 1 : +L.rep.first) + 1) + ', ... Send plain "name" to set all copies at once. Put # in a field name where the number goes instead: r#_pos becomes r1_pos, r2_pos ... Type {#} in any text to show the copy number. Spacing is the distance in pixels from one copy to the next, Stagger delays each copy by that many frames, and the optional field sets how many copies show on air.' + (L.rep.fill ? ' With a fixed ' + (L.rep.dir === 'h' ? 'width' : 'height') + ', the copies shown share the area: 5 rows are each a fifth of it, 10 rows a tenth. Scale to fit shrinks or grows each copy to its share. For finer control, map a property to a Formula that uses pitch (the space each copy gets) or count.' : '') })
         ]);
       })() : null,
       h('p', { class: 'hint', text: L.triggered ? 'On air this composition waits on its first frame until an invoke plays it. In the editor it follows the timeline so you can see it.' : 'Follows the parent timeline.' })
@@ -903,18 +929,27 @@ Inspector.build = function () {
     var kids = [
       h('div', { class: 'f' }, [h('label', { text: 'Field', title: 'The name CasparCG sends' }), (function () {
         var i = h('input', { type: 'text', value: bd.key });
-        i.addEventListener('change', function () { bd.key = i.value.replace(/[^A-Za-z0-9_]/g, '') || bd.key; App.commit(); });
+        i.addEventListener('change', function () { var nk = i.value.replace(/[^A-Za-z0-9_#]/g, ''); bd.key = nk || (bd.mode === 'expr' ? '' : bd.key); App.commit(); });
         return i;
       })(), btn('\u00D7', function () { each(function (x) { if (x.bind) delete x.bind[ab.k]; }); App.commit(); Inspector.build(); }, 'Remove this mapping')])
     ];
     if (ab.kind === 'number') {
       var ms = h('select', { title: 'How the value from CasparCG is used' });
-      [['set', 'Replace the value'], ['add', 'Add to the designed value'], ['mul', 'Multiply the designed value']].forEach(function (o) { ms.appendChild(h('option', { value: o[0], text: o[1] })); });
+      [['set', 'Replace the value'], ['add', 'Add to the designed value'], ['mul', 'Multiply the designed value'], ['expr', 'Formula']].forEach(function (o) { ms.appendChild(h('option', { value: o[0], text: o[1] })); });
       ms.value = bd.mode || 'set';
-      ms.addEventListener('change', function () { bd.mode = ms.value; ms.blur(); App.commit(); });
+      ms.addEventListener('change', function () { bd.mode = ms.value; if (bd.mode === 'expr' && !bd.expr) bd.expr = 'v'; ms.blur(); App.commit(); Inspector.build(); });
       kids.push(h('div', { class: 'f' }, [h('label', { text: 'Use' }), ms]));
+      if (bd.mode === 'expr') {
+        var fx = h('input', { type: 'text', value: bd.expr || '', placeholder: 'e.g. 297 + (n - 1) * (640 / rows)', spellcheck: 'false' }), fxOk = h('span', { class: 'lbl' });
+        function fxCheck() { var ok = !!RT.compileExpr(fx.value); fx.classList.toggle('bad', !ok); fxOk.textContent = ok ? '' : 'not a formula'; }
+        fx.addEventListener('input', fxCheck);
+        fx.addEventListener('change', function () { bd.expr = fx.value; fxCheck(); App.commit(); });
+        fxCheck();
+        kids.push(h('div', { class: 'f' }, [h('label', { text: 'Formula' }), fx, fxOk]));
+        kids.push(h('p', { class: 'hint', text: 'v is the value of the field above (leave the field empty if you don\u2019t need one), base is the designed value, n is the copy number in a repeater, count is how many copies show and pitch the distance between them. Any other name is read from the CasparCG field of that name. Use + - * / ( ), min( ), max( ), round( ) and a ? b : c.' }));
+      }
     }
-    if (ab.kind === 'number' || ab.kind === 'colour') {
+    if ((ab.kind === 'number' || ab.kind === 'colour') && bd.mode !== 'expr') {
       var gi = h('input', { type: 'number', min: 0, step: 1, value: bd.glide || 0, title: 'On air, ease to a new value over this many frames (0 = jump)' });
       gi.addEventListener('change', function () { bd.glide = Math.max(0, parseInt(gi.value, 10) || 0); App.commit(); });
       kids.push(h('div', { class: 'f' }, [h('label', { text: 'Glide', title: 'Frames taken to ease to a new value on air' }), gi, h('span', { class: 'lbl', text: 'frames' })]));
@@ -952,4 +987,37 @@ Inspector.sync = function () {
       f.sw.classList.toggle('key', !!(L.a[f.prop] && App.keyAt(L, f.prop, t)));
     }
   });
+};
+
+/* every field name used in the project, as written on the layers (before repeater numbers), for the "Hide when empty" list */
+Inspector.baseKeys = function (L0) {
+  var seen = {}, out = [];
+  function add(k) { if (k && !seen[k]) { seen[k] = 1; out.push(k); } }
+  if (L0 && L0.key) add(L0.key);
+  for (var q0 in ((L0 && L0.bind) || {})) add(L0.bind[q0].key);
+  App.allLayers(function (L) {
+    add(L.key); (L.bindings || []).forEach(function (b) { add(b.key); });
+    for (var q in (L.bind || {})) { add(L.bind[q].key); if (L.bind[q].mode === 'expr') RT.exprFields(L.bind[q].expr).forEach(add); }
+    if (L.rep && L.rep.countKey) add(L.rep.countKey);
+  });
+  (App.project.swatches || []).forEach(function (s) { add(s.key); });
+  if (L0 && L0.emptyKey) add(L0.emptyKey);
+  var first = out.slice(0, L0 && L0.key ? 1 : 0);
+  return first.concat(out.slice(first.length).sort(natCmp));
+};
+/* turns a group's clip box on, sized to what is inside it (in the null's own space) */
+Inspector.groupClipOn = function (G, on) {
+  G.mask = G.mask || { on: false, shape: 'rect' };
+  G.mask.on = on;
+  if (!on || (G.p.mw !== undefined && !(G.p.mw === 100 && G.p.mh === 100 && !G.p.mx && !G.p.my)) || G.a.mw) return;
+  var c = App.comp(), git = Stage.item(G.id), inv = git && git.wm ? RT.invert(git.wm) : null, x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  c.layers.forEach(function (o) {
+    var p = o, d = 0, inside = false;
+    while (p && p.parent && d < 12) { if (p.parent === G.id) { inside = true; break; } p = c.layers.filter(function (q) { return q.id === p.parent; })[0]; d++; }
+    var it = inside && Stage.item(o.id);
+    if (!it || !it.wm || !inv) return;
+    [[0, 0], [it.w, 0], [it.w, it.h], [0, it.h]].forEach(function (pt) { var w = RT.apply(it.wm, pt[0], pt[1]), l = RT.apply(inv, w[0], w[1]); x0 = Math.min(x0, l[0]); y0 = Math.min(y0, l[1]); x1 = Math.max(x1, l[0]); y1 = Math.max(y1, l[1]); });
+  });
+  if (!isFinite(x0)) { x0 = -c.w / 2; y0 = -c.h / 2; x1 = c.w / 2; y1 = c.h / 2; }
+  G.p.mx = Math.round(x0); G.p.my = Math.round(y0); G.p.mw = Math.round(x1 - x0); G.p.mh = Math.round(y1 - y0); G.p.mr = 0;
 };

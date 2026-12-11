@@ -96,7 +96,7 @@ Panels.data = function (el) {
   var cg = [h('label', { class: 'de-cg' }, [onAir, ' Filled from CasparCG'])];
   if (L.key) {
     var kin = h('input', { type: 'text', value: L.key, class: 'de-key', title: 'Field name' });
-    kin.addEventListener('change', function () { var v = kin.value.replace(/[^A-Za-z0-9_]/g, ''); if (v) L.key = v; App.commit(); Panels.build(); });
+    kin.addEventListener('change', function () { var v = kin.value.replace(/[^A-Za-z0-9_#]/g, ''); if (v) L.key = v; App.commit(); Panels.build(); });
     var cells = h('input', { type: 'checkbox' });
     cells.checked = L.cells !== false;
     cells.addEventListener('change', function () { L.cells = cells.checked; App.commit(); Panels.build(); });

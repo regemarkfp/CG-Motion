@@ -403,8 +403,8 @@ Menu.defs = function () {
     ['File', [['Projects...', 'projects'], ['New project...', 'new', 'Ctrl+N'], ['Open...', 'open', 'Ctrl+O'], ['Import Loopic project (.loo)...', 'open'], ['Import vMix titles (.gtzip)...', 'importGt'], ['Import Photoshop file (.psd)...', 'importPsd'], ['Import Affinity file (.af, .afphoto, .afdesign)...', 'importAffinity'], '-', ['Save', 'save', 'Ctrl+S'], ['Save as...', 'saveas', 'Ctrl+Shift+S'], '-',
       ['Export template', 'export', 'Ctrl+E'], ['Export this composition on its own', 'exportOnly'], ['Export as OGraf graphic...', 'ograf'], ['Export variables as CSV', 'csv'], ['Export variables sheet (PDF, all templates)...', 'varsPdf'], ['Publish templates to Vercel...', 'vercel'], '-', ['Optimise sequences for playback', 'optimise']]],
     ['Edit', [['Undo', 'undo', 'Ctrl+Z'], ['Redo', 'redo', 'Ctrl+Shift+Z'], '-', ['Copy', 'copy', 'Ctrl+C'], ['Paste', 'paste', 'Ctrl+V'], ['Duplicate', 'dup', 'Ctrl+D'], ['Delete', 'del', 'Del'], '-', ['Select all layers', 'selall', 'Ctrl+A'], '-', ['Duplicate composition...', 'dupComp', 'Ctrl+Shift+D']]],
-    ['Layer', [['New text', 'toolText', 'T'], ['New rectangle', 'toolRect', 'R'], ['New ellipse', 'toolEllipse', 'O'], ['New image slot', 'slot'], ['New null', 'null'], ['New table', 'table'], ['New chart', 'chart'], ['New crawl', 'crawl'], '-',
-      ['Make repeater', 'repeat'], ['Pre-compose', 'precomp', 'Ctrl+Shift+C'], '-', ['Bring forward', 'up', 'Ctrl+]'], ['Send backward', 'down', 'Ctrl+['], '-',
+    ['Layer', [['New text', 'toolText', 'T'], ['New rectangle', 'toolRect', 'R'], ['New ellipse', 'toolEllipse', 'O'], ['New image slot', 'slot'], ['New null', 'null'], ['New bar graph', 'bar'], ['New table', 'table'], ['New chart', 'chart'], ['New crawl', 'crawl'], '-',
+      ['Group selected layers', 'group', 'Ctrl+G'], ['Make repeater', 'repeat'], ['Pre-compose', 'precomp', 'Ctrl+Shift+C'], '-', ['Bring forward', 'up', 'Ctrl+]'], ['Send backward', 'down', 'Ctrl+['], '-',
       ['Add stop marker', 'marker', 'M'], ['Add repeat section', 'loop'], ['Easy ease keyframes', 'ease', 'F9']]],
     ['View', [['Fit composition', 'fit'], ['Actual size (100%)', 'z100'], '-', ['Hand tool (drag to move around)', 'toolHand', 'H', function () { return App.tool === 'hand'; }], ['Trackpad scrolling (two fingers move, pinch zooms)', 'trackT', '', function () { return !!App.ui.trackpad; }], '-', ['Safe areas', 'guidesT', '', function () { return !!App.ui.guides; }], ['Snapping', 'snapT', '', function () { return App.ui.snap !== false; }], '-',
       ['Node screen', 'nodes', '', function () { return Nodes.on; }]]],
@@ -477,7 +477,7 @@ Menu.layer = function (e, L) {
     ];
     if (L.type === 'comp' && App.comp(L.comp)) items.push(['Duplicate composition...', function () { Panels.duplicateComp(L.comp); }], ['Make composition unique (own copy for this layer)', function () { App.makeCompUnique(L); }]);
   } else {
-    items = [['Paste', 'paste', 'Ctrl+V'], ['Duplicate this composition...', 'dupComp', 'Ctrl+Shift+D'], '-', ['New text', 'toolText'], ['New rectangle', 'toolRect'], ['New ellipse', 'toolEllipse'], ['New image slot', 'slot'], ['New null', 'null'], ['New table', 'table'], ['New chart', 'chart'], ['New crawl', 'crawl'], '-', ['Fit composition', 'fit']];
+    items = [['Paste', 'paste', 'Ctrl+V'], ['Duplicate this composition...', 'dupComp', 'Ctrl+Shift+D'], '-', ['New text', 'toolText'], ['New rectangle', 'toolRect'], ['New ellipse', 'toolEllipse'], ['New image slot', 'slot'], ['New null', 'null'], ['New bar graph', 'bar'], ['New table', 'table'], ['New chart', 'chart'], ['New crawl', 'crawl'], '-', ['Fit composition', 'fit']];
   }
   Menu.popup(items, e.clientX + 2, e.clientY + 2);
 };

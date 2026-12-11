@@ -48,6 +48,7 @@ var LABELS = {
   fontSize: 'Font size', tracking: 'Letter spacing', lineHeight: 'Line height', color: 'Text colour',
   w: 'Width', h: 'Height', radius: 'Corner radius', bg: 'Box colour', fill: 'Fill', fill2: 'Fill 2', gradAngle: 'Gradient angle', stroke: 'Stroke', strokeW: 'Stroke width',
   prog: 'Progress', texOp: 'Texture opacity', texX: 'Texture offset X', texY: 'Texture offset Y', texSc: 'Texture zoom', texRot: 'Texture turn', texBr: 'Texture brightness', texCt: 'Texture contrast', texBlur: 'Texture soften', texHue: 'Texture hue', texSat: 'Texture saturation', mx: 'Mask X', my: 'Mask Y', mw: 'Mask width', mh: 'Mask height', mr: 'Mask radius',
+  barVal: 'Bar value', barVal2: 'Bar value 2', barMax: 'Bar maximum', slant: 'Slant',
   blur: 'Blur', bright: 'Brightness', contrast: 'Contrast', sat: 'Saturation', hue: 'Hue', shX: 'Shadow X', shY: 'Shadow Y', shBlur: 'Shadow blur', shColor: 'Shadow colour'
 };
 var TYPE_NAMES = { text: 'Text', shape: 'Shape', image: 'Image', sequence: 'Sequence', lottie: 'Lottie', comp: 'Comp', 'null': 'Null', table: 'Table', chart: 'Chart', crawl: 'Crawl' };
@@ -106,7 +107,7 @@ App.load = function (project, path) {
   App.project = project;
   App.compId = project.rootComp;
   App.path = path || null;
-  App.time = 0; App.sel = []; App.selKeys = []; App.testData = {};
+  App.time = 0; App.sel = []; App.selKeys = []; App.testData = project.sample ? JSON.parse(JSON.stringify(project.sample)) : {};
   App.gen++;
   App.hist = [App.snap()]; App.hi = 0;
   App.setDirty(false);
@@ -250,10 +251,16 @@ App.freeKey = function (base) {
   while (used[base + i]) i++;
   return base + i;
 };
+/* the animatable properties of a layer's type (a bar graph has its value, maximum, slant and track as well) */
+App.typeProps = function (L) {
+  var l = (PROPS[L.type] || []).slice();
+  if (L.type === 'shape' && L.shape === 'bar') l = l.filter(function (n) { return n !== 'gradAngle'; }).concat(['barVal', 'barVal2', 'barMax', 'slant', 'prog', 'bg']);
+  return l;
+};
 /* everything on a layer that can be mapped to a CasparCG field: [property, label, kind] */
 App.bindable = function (L) {
   var out = [{ k: 'visible', label: 'Visible (on/off)', kind: 'toggle' }];
-  PROPS.transform.concat(PROPS[L.type] || []).forEach(function (n) { out.push({ k: n, label: LABELS[n], kind: RT.COLOR_PROPS[n] ? 'colour' : 'number' }); });
+  PROPS.transform.concat(App.typeProps(L)).forEach(function (n) { out.push({ k: n, label: LABELS[n], kind: RT.COLOR_PROPS[n] ? 'colour' : 'number' }); });
   var extra = {
     text: [['font', 'Font name', 'text'], ['weight', 'Font weight', 'text'], ['align', 'Align (left/center/right)', 'text'], ['italic', 'Italic (on/off)', 'toggle'], ['upper', 'Uppercase (on/off)', 'toggle'], ['maxW', 'Fit width', 'number'], ['wrapW', 'Wrap width', 'number'], ['padL', 'Margin left', 'number'], ['padR', 'Margin right', 'number'], ['padT', 'Margin top', 'number'], ['padB', 'Margin bottom', 'number']],
     shape: [['shape', 'Shape (rect/ellipse)', 'text'], ['gradient', 'Gradient (on/off)', 'toggle']],
@@ -278,8 +285,14 @@ App.bindable = function (L) {
 };
 /* layers whose box has its own width and height (resized with the handles rather than scaled) */
 App.isSized = function (L) { return /^(shape|image|sequence|lottie|table|chart|crawl)$/.test(L.type) || (L.type === 'text' && !!L.box); };
+/* a new bar graph: a shape that shows a value out of a maximum */
+App.addBar = function () {
+  var c = App.comp();
+  var n = 1; while (c.layers.some(function (L) { return L.name === 'Bar graph ' + n; })) n++;
+  return App.addLayer('shape', { shape: 'bar', anchor: 'left', name: 'Bar graph ' + n, p: { w: 600, h: 48, ax: 300, ay: 24, x: c.w / 2, y: c.h / 2, fill: '#00ff83ff', fill2: '#0a7a46ff', bg: '#ffffff33', barVal: 60, barVal2: 0, barMax: 100, slant: 0 } });
+};
 App.animProps = function (L) {
-  var list = PROPS.transform.concat(PROPS[L.type] || [], PROPS.mask, PROPS.fx);
+  var list = PROPS.transform.concat(App.typeProps(L), PROPS.mask, PROPS.fx);
   return list.filter(function (n) { return !!L.a[n]; });
 };
 
