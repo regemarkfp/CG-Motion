@@ -306,7 +306,9 @@ ipcMain.handle('pickFolder', async () => {
 ipcMain.handle('writeTo', async (e, folder, name, data) => {
   await fs.promises.mkdir(folder, { recursive: true });
   const p = path.join(folder, path.basename(name));
-  await fs.promises.writeFile(p, data, 'utf8');
+  /* { base64 } writes binary (OGraf thumbnails); anything else is text */
+  if (data && typeof data === 'object' && typeof data.base64 === 'string') await fs.promises.writeFile(p, Buffer.from(data.base64, 'base64'));
+  else await fs.promises.writeFile(p, data, 'utf8');
   return p;
 });
 
