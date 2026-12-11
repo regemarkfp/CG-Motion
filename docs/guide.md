@@ -6,7 +6,7 @@ Oct 9, 2026 · @Ruan
 
 CG Motion is a timeline editor for CasparCG HTML templates, made by RegemarkFP. You design graphics with layers and keyframes, mark which text, pictures and colours CasparCG can change, and export each composition as a single HTML file that plays on air.
 
-This guide covers **version 1.7**. It is updated with every release; the release notes at the end list what changed.
+This guide covers **version 1.8**. It is updated with every release; the release notes at the end list what changed.
 
 ## Getting started
 
@@ -52,9 +52,17 @@ CG Motion also runs in a web browser, with nothing to install: open the CG Motio
 
 ### Updates and About
 
-CG Motion checks GitHub for a newer version a few seconds after it starts. When there is one, a card in the bottom corner says so: **Download** gets the installer for this computer (the Setup file on Windows, the .dmg on a Mac, the .deb on Linux) in your web browser, **What's new** opens the release page, **Later** closes the card and **Skip this version** stops it asking about that version. Close CG Motion before you install the new version; your projects and settings are kept.
+CG Motion checks GitHub for a newer version a few seconds after it starts. When there is one, a card in the bottom corner says so, with the size of the download. **Update now** downloads the new version inside CG Motion, with a progress bar, and then **Restart and update** installs it:
 
-The **About** menu at the top has **About CG Motion...** (the version you have, and whether a newer one is out), **Check for updates...**, and **Check for updates when CG Motion starts** to switch the start-up check on or off. Nothing is downloaded or installed without you clicking Download.
+- **Windows (installed)**: CG Motion closes, the installer runs quietly over your copy, and CG Motion starts again.
+- **Windows (portable)**: the new portable .exe is saved next to the one you run and started; delete the old one when you like.
+- **Linux AppImage**: the new AppImage replaces your file and starts.
+- **Linux .deb**: your password is asked for to install the package, then CG Motion starts again.
+- **Mac**: the disk image opens; drag CG Motion to Applications, replacing the old one.
+
+Save your project first: if it has unsaved changes, CG Motion asks before updating. **What's new** opens the release page, **Later** closes the card and **Skip this version** stops it asking about that version. Your projects and settings are kept. In the web browser version, and when CG Motion runs from its folder rather than installed, the card has **Download** instead, which gets the installer in your web browser.
+
+**Check for updates...** is in the **Help** menu and the **About** menu. The About menu also has **About CG Motion...** (the version you have, and whether a newer one is out) and **Check for updates when CG Motion starts** to switch the start-up check on or off. Nothing is downloaded or installed without you clicking.
 
 ### Opening CG Motion
 
@@ -816,7 +824,7 @@ A new row is added here, newest first, with every release, listing what's new an
 
 | Version | Released | What's new | Fixes |
 | --- | --- | --- | --- |
-| 1.7 | 11 December 2026 | Export as OGraf graphic (EBU OGraf v1: manifest, graphic and thumbnail); bar graph layers (value and maximum, second value, slant, grows from left, right or centre); groups that fade, show and clip the layers inside (Ctrl+G); formulas on mapped properties; repeaters that fill a fixed height for any number of rows, and # in field names (r#_pos); If empty hides a layer while its field is empty; sample data kept with the project and loaded from JSON or CasparCG XML files | The Control panel now lists the numbered fields of repeaters. STOP before the last stop marker plays the animation backwards from where it is instead of jumping to the last marker first (the old way is a composition option). A line break inside data from CasparCG no longer loses the whole update. |
+| 1.8 | 11 December 2026 | Updates install themselves: Update now downloads the new version inside CG Motion and Restart and update installs it (Windows installer and portable, Linux AppImage and .deb; the disk image on a Mac); Check for updates in the Help menu too; export as OGraf graphic (EBU OGraf v1: manifest, graphic and thumbnail); bar graph layers (value and maximum, second value, slant, grows from left, right or centre); groups that fade, show and clip the layers inside (Ctrl+G); formulas on mapped properties; repeaters that fill a fixed height for any number of rows, and # in field names (r#_pos); If empty hides a layer while its field is empty; sample data kept with the project and loaded from JSON or CasparCG XML files | The Control panel now lists the numbered fields of repeaters. STOP before the last stop marker plays the animation backwards from where it is instead of jumping to the last marker first (the old way is a composition option). A line break inside data from CasparCG no longer loses the whole update. |
 | 1.6 | 9 December 2026 | Affinity artboards the shape of the project but another size (16000 × 9000 for a 1920 × 1080 project) are scaled to the project size; the fonts an Affinity file uses are added to the project from this computer's fonts or Google Fonts; Add fonts used in the Assets panel does the same for any project | Affinity files designed at a large size came in as huge compositions: slow to import (half a minute), with the biggest artwork left out and fonts falling back to others. They now come in at the project size in a few seconds, complete, with their own fonts. |
 | 1.5 | 9 December 2026 | Affinity import asks which artboards to bring in: every artboard is listed with its size, those the size of the project are ticked, and the chosen ones can be added to the open project as new compositions or start a new project | Importing an Affinity file no longer throws away the open project: it can now be added to it, and Undo takes the import back out. |
 | 1.4 | 29 November 2026 | CG Motion in a web browser, hosted on Vercel, with the project kept in the browser between visits; a CG Motion website with download buttons for each computer and the release notes; File > Publish templates to Vercel, which puts every template at its own web address for CasparCG, vMix and OBS, and lets the CasparCG panel load them from there | In the browser version the New project form no longer asks for a folder it cannot use, and the start screen no longer lists recent files it cannot open. |
