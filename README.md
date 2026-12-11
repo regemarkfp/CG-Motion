@@ -74,9 +74,18 @@ In the browser the editor keeps the open project in IndexedDB (`app/js/web.js`);
 
 File > Publish templates to Vercel (`app/js/vercel.js`) uploads every template of the project to a Vercel project through the Vercel REST API (`/v2/files`, then a production deployment with `/v13/deployments`) and shows each template's address and a `CG ADD` command. The desktop app keeps the access token encrypted with Electron's safeStorage (`vercel-token` in the settings folder) and makes the API calls itself (`vercelApi` in main.js), so the editor window never holds the token; the browser version keeps it in localStorage. After publishing it checks that the first template opens without a sign-in and offers to switch off Vercel Authentication for that project (`ssoProtection: null`).
 
+### Licence (1.8.0)
+
+CG Motion is free while in beta: everything is unlocked for everyone. When plans are switched on (on regemarkfp.com, by a site admin), CG Motion without a licence is the free version: every tool works, and exported templates and OGraf graphics show a small "Made with CG Motion · free version" line in the bottom-right corner. Pro and Studio licences remove it.
+
+- Buy a plan on [regemarkfp.com/software/cg-motion](https://regemarkfp.com/software/cg-motion): Pro monthly (R199), Pro yearly (R1 990), Pro once-off (R2 999 with a year of updates) or Studio yearly (R4 990, three computers). Keys are emailed and kept under *My licences* on the website.
+- In CG Motion: *Help > Licence...*, paste the key (`CGM-XXXX-XXXX-XXXX-XXXX`) and press *Activate*. The badge at the top right shows BETA, FREE, PRO or STUDIO; click it to open the same window.
+- A Pro licence works on two computers (Studio: three). *Remove from this computer* in the Licence window, or *Remove* on *My licences*, frees a seat.
+- The website signs each activation (ECDSA P-256, checked with WebCrypto in `app/js/license.js`). CG Motion refreshes it every few days and keeps working offline for 30 days after the last check.
+
 ### Updates
 
-CG Motion checks the latest GitHub release a few seconds after it starts (main.js `latestRelease`, app/js/update.js) and offers the installer for the computer it runs on. About > Check for updates... checks by hand; About > Check for updates when CG Motion starts switches the start-up check off. It only opens pages and downloads under github.com/regemarkfp/CG-Motion, and installs nothing itself.
+CG Motion checks the latest GitHub release a few seconds after it starts (main.js `latestRelease`, app/js/update.js) and offers the installer for the computer it runs on. About > Check for updates... checks by hand; About > Check for updates when CG Motion starts switches the start-up check off. It only opens pages and downloads under github.com/regemarkfp/CG-Motion (and regemarkfp.com for licences), and installs nothing itself.
 
 ### From the folder (while working on the app)
 

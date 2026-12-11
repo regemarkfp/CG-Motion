@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld('cgNative', {
   probeUrl: (url) => ipcRenderer.invoke('probeUrl', url),
   latestRelease: () => ipcRenderer.invoke('latestRelease'),
   openExternal: (url) => ipcRenderer.invoke('openExternal', url),
+  hostname: () => ipcRenderer.invoke('hostname'),
   platform: process.platform,
   arch: process.arch,
   reportError: (m) => ipcRenderer.send('rendererError', String(m).slice(0, 2000))

@@ -279,9 +279,11 @@ ipcMain.handle('latestRelease', async () => {
   } catch (e) { log('update check failed', e && e.message); return { error: (e && e.message) || 'no connection' }; }
 });
 /* only CG Motion's own GitHub pages and downloads are opened from here */
+/* the computer's name: shown on the website next to a licence's activations */
+ipcMain.handle('hostname', () => require('os').hostname());
 ipcMain.handle('openExternal', async (e, url) => {
   const u = String(url || '');
-  if (!/^https:\/\/github\.com\/regemarkfp\/CG-Motion(\/|$)/.test(u) && !/^https:\/\/(vercel\.com\/|[a-z0-9.\-]+\.vercel\.app\/)/i.test(u)) return false;
+  if (!/^https:\/\/github\.com\/regemarkfp\/CG-Motion(\/|$)/.test(u) && !/^https:\/\/(vercel\.com\/|[a-z0-9.\-]+\.vercel\.app\/)/i.test(u) && !/^https:\/\/(www\.)?regemarkfp\.com(\/|$)/i.test(u)) return false;
   await shell.openExternal(u);
   return true;
 });
