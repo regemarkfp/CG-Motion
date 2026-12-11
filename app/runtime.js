@@ -11,7 +11,8 @@
     mx: 0, my: 0, mw: 100, mh: 100, mr: 0,
     blur: 0, bright: 100, contrast: 100, sat: 100, hue: 0,
     shX: 0, shY: 4, shBlur: 10, shColor: '#00000080', bg: '#00000000', prog: 100, texOp: 35,
-    texX: 0, texY: 0, texSc: 100, texRot: 0, texBr: 100, texCt: 100, texBlur: 0, texHue: 0, texSat: 100
+    texX: 0, texY: 0, texSc: 100, texRot: 0, texBr: 100, texCt: 100, texBlur: 0, texHue: 0, texSat: 100,
+    barVal: 60, barVal2: 0, barMax: 100, slant: 0
   };
   var COLOR_PROPS = { fill: 1, fill2: 1, stroke: 1, color: 1, shColor: 1, bg: 1 };
   var IDENT = [1, 0, 0, 1, 0, 0];
@@ -117,6 +118,7 @@
     if (!o) return baseProp(layer, name, t, project);
     if (o.m === 'add' && !COLOR_PROPS[name]) return baseProp(layer, name, t, project) + o.v;
     if (o.m === 'mul' && !COLOR_PROPS[name]) return baseProp(layer, name, t, project) * o.v;
+    if (o.m === 'expr') return o.f(baseProp(layer, name, t, project));
     return o.v;
   }
   function baseProp(layer, name, t, project) {
@@ -144,6 +146,121 @@
       return toHex([c0[0] + (c1[0] - c0[0]) * u, c0[1] + (c1[1] - c0[1]) * u, c0[2] + (c1[2] - c0[2]) * u, c0[3] + (c1[3] - c0[3]) * u]);
     }
     return k0.v + (k1.v - k0.v) * u;
+  }
+
+  /* ---------- formulas on mapped properties: y = 297 + (n - 1) * (640 / rows) ----------
+     A small calculator (no eval, so it is safe and works in CasparCG): numbers, + - * / % ^, brackets,
+     comparisons, a ? b : c, min max abs round floor ceil sqrt clamp, and names. Names are v (the field's value),
+     base (the designed value), n (the copy number in a repeater), count (copies shown), pitch (distance between
+     copies) or any other field CasparCG sends. */
+  var exprCache = {};
+  var EXPR_FN = { min: Math.min, max: Math.max, abs: Math.abs, round: Math.round, floor: Math.floor, ceil: Math.ceil, sqrt: Math.sqrt,
+    clamp: function (x, a, b) { return Math.max(a, Math.min(b, x)); } };
+  var EXPR_VARS = { v: 1, base: 1, n: 1, count: 1, pitch: 1 };
+  function compileExpr(src) {
+    src = String(src == null ? '' : src).replace(/^\s*[A-Za-z_][\w.]*\s*=(?!=)/, '').replace(/\s+$/, '');
+    if (exprCache.hasOwnProperty(src)) return exprCache[src];
+    var toks = [], re = /\s*(\d+\.?\d*|\.\d+|[A-Za-z_][\w#]*|<=|>=|==|!=|[-+*\/%^(),?:<>])/g, m, pos = 0, ids = {};
+    while (pos < src.length) {
+      re.lastIndex = pos; m = re.exec(src);
+      if (!m || m.index !== pos) { exprCache[src] = null; return null; }
+      toks.push(m[1]); pos = re.lastIndex;
+    }
+    var i = 0;
+    function peek() { return toks[i]; }
+    function eat(t) { if (toks[i] === t) { i++; return true; } return false; }
+    function need(t) { if (!eat(t)) throw new Error('expected ' + t); }
+    function tern() {
+      var c = cmp();
+      if (eat('?')) { var a = tern(); need(':'); var b = tern(); return function (E) { return c(E) ? a(E) : b(E); }; }
+      return c;
+    }
+    function cmp() {
+      var a = sum(), op = peek();
+      if (/^(<|>|<=|>=|==|!=)$/.test(op || '')) {
+        i++; var b = sum();
+        return function (E) { var x = a(E), y = b(E); return (op === '<' ? x < y : op === '>' ? x > y : op === '<=' ? x <= y : op === '>=' ? x >= y : op === '==' ? x === y : x !== y) ? 1 : 0; };
+      }
+      return a;
+    }
+    function sum() {
+      var a = prod();
+      for (;;) {
+        if (eat('+')) { a = (function (l, r) { return function (E) { return l(E) + r(E); }; })(a, prod()); }
+        else if (eat('-')) { a = (function (l, r) { return function (E) { return l(E) - r(E); }; })(a, prod()); }
+        else return a;
+      }
+    }
+    function prod() {
+      var a = unary();
+      for (;;) {
+        var op = peek();
+        if (op === '*' || op === '/' || op === '%') {
+          i++;
+          a = (function (l, r, o) { return function (E) { var x = l(E), y = r(E); return o === '*' ? x * y : (o === '/' ? (y === 0 ? 0 : x / y) : (y === 0 ? 0 : x % y)); }; })(a, unary(), op);
+        } else return a;
+      }
+    }
+    function unary() {
+      if (eat('-')) { var u = unary(); return function (E) { return -u(E); }; }
+      if (eat('+')) return unary();
+      var a = atom();
+      if (eat('^')) { var b = unary(); return function (E) { return Math.pow(a(E), b(E)); }; }
+      return a;
+    }
+    function atom() {
+      var t = toks[i++];
+      if (t == null) throw new Error('end');
+      if (t === '(') { var e = tern(); need(')'); return e; }
+      if (/^[\d.]/.test(t)) { var num = parseFloat(t); return function () { return num; }; }
+      if (/^[A-Za-z_]/.test(t)) {
+        if (eat('(')) {
+          var fn = EXPR_FN[t.toLowerCase()], args = [];
+          if (!fn) throw new Error('fn');
+          if (!eat(')')) { do { args.push(tern()); } while (eat(',')); need(')'); }
+          return function (E) { var vs = []; for (var k = 0; k < args.length; k++) vs.push(args[k](E)); return fn.apply(null, vs); };
+        }
+        ids[t] = 1;
+        return function (E) { var x = E(t); return typeof x === 'number' && isFinite(x) ? x : 0; };
+      }
+      throw new Error('token ' + t);
+    }
+    var out = null;
+    try { var root0 = tern(); if (i === toks.length && toks.length) out = { fn: root0, ids: Object.keys(ids) }; } catch (e) { out = null; }
+    exprCache[src] = out;
+    return out;
+  }
+  /* the names of the fields a formula reads (everything but v, base, n, count and pitch) */
+  function exprFields(src) {
+    var c = compileExpr(src);
+    return c ? c.ids.filter(function (k) { return !EXPR_VARS[k]; }) : [];
+  }
+
+  /* ---------- bar graph: a value out of a maximum, with an optional second part in another colour ----------
+     The fill starts at the anchor (left, right or the centre) and grows with the value; Progress (0-100 %)
+     grows it in. The edge between fill and track leans with the slant. Drawn as hard-edged gradients. */
+  function barCSS(w, h, ev, L) {
+    var mx = ev('barMax'), v1 = Math.max(0, ev('barVal')), v2 = Math.max(0, ev('barVal2')), pg = Math.max(0, Math.min(100, ev('prog'))) / 100;
+    if (!(mx > 0)) mx = Math.max(1, v1 + v2);
+    var f1 = Math.min(1, v1 / mx) * pg, f2 = Math.min(1 - f1, v2 / mx * pg);
+    var sl = Math.max(-w, Math.min(w, ev('slant'))), span = Math.max(0, w - Math.abs(sl)), x0 = Math.abs(sl) / 2;
+    var ang = Math.atan2(h, -sl), deg = ang * 180 / Math.PI, sn = Math.sin(ang), cs = Math.cos(ang);
+    var len = Math.abs(w * sn) + Math.abs(h * cs);
+    function at(x) { return r4((x - w / 2) * sn + len / 2) + 'px'; }   /* where a point on the middle line falls along the gradient */
+    var c1 = css(ev('fill')), c2 = css(ev('fill2')), tr = css(ev('bg')), anc = L.anchor || 'left', st = [];
+    function seg(a, b, c) { if (b > a + 0.01) st.push(c + ' ' + at(a) + ',' + c + ' ' + at(b)); }
+    if (anc === 'right') {
+      var e0 = x0 + span;
+      seg(-w, e0 - span * (f1 + f2), tr); seg(e0 - span * (f1 + f2), e0 - span * f1, c2); seg(e0 - span * f1, 2 * w, c1);
+    } else if (anc === 'center') {
+      var mid = w / 2, hw = span / 2;
+      seg(-w, mid - hw * (f1 + f2), tr); seg(mid - hw * (f1 + f2), mid - hw * f1, c2); seg(mid - hw * f1, mid + hw * f1, c1);
+      seg(mid + hw * f1, mid + hw * (f1 + f2), c2); seg(mid + hw * (f1 + f2), 2 * w, tr);
+    } else {
+      seg(-w, x0 + span * f1, c1); seg(x0 + span * f1, x0 + span * (f1 + f2), c2); seg(x0 + span * (f1 + f2), 2 * w, tr);
+    }
+    if (!st.length) return tr;
+    return 'linear-gradient(' + r4(deg) + 'deg,' + st.join(',') + ')';
   }
 
   /* ---------- matrices [a,b,c,d,e,f] ---------- */
@@ -340,7 +457,7 @@
             it.subs = [];
             for (rk = 0; rk < rn; rk++) {
               var row = document.createElement('div');
-              row.style.cssText = 'position:absolute;left:0;top:0;overflow:hidden;width:' + sub.w + 'px;height:' + sub.h + 'px;';
+              row.style.cssText = 'position:absolute;left:0;top:0;overflow:hidden;width:' + sub.w + 'px;height:' + sub.h + 'px;transform-origin:0 0;';
               el.appendChild(row);
               it.subs.push({ el: row, node: this.buildComp(sub, row, depth + 1, it) });
             }
@@ -1029,7 +1146,17 @@
     var v = null, data = this.data, now = Date.now(), k;
     for (k in b) {
       var bd = b[k];
-      if (!bd || !bd.key) continue;
+      if (!bd) continue;
+      if (bd.mode === 'expr' && DEF.hasOwnProperty(k) && !COLOR_PROPS[k]) {
+        var cx = compileExpr(bd.expr);
+        if (!cx) continue;
+        var env = this.exprEnv(bd.key ? this.dv(bd.key) : null, cx.ids);
+        if (!v) v = Object.create(L);
+        if (!v.__o) v.__o = {};
+        v.__o[k] = { m: 'expr', f: (function (fn, E) { return function (base) { E.base = base; var r = fn(function (n) { return E[n]; }); return typeof r === 'number' && isFinite(r) ? r : base; }; })(cx.fn, env) };
+        continue;
+      }
+      if (!bd.key) continue;
       var raw = this.dv(bd.key), val;
       if (raw == null || raw === '') continue;
       if (DEF.hasOwnProperty(k)) {
@@ -1184,8 +1311,21 @@
     if (h.count) { var u = updEase(Math.max(0, Math.min(1, (this.wall - h.start) / (h.until - h.start)))); return { v: (h.from + (h.to - h.from) * u).toFixed(h.dec) }; }
     return { v: h.v };
   };
+  /* the names a formula can use, with their values right now */
+  P.exprEnv = function (raw, ids) {
+    var E = { v: parseFloat(raw), n: this.repN == null ? 1 : this.repN, count: this.repCount == null ? 1 : this.repCount, pitch: this.repPitch == null ? 0 : this.repPitch };
+    if (isNaN(E.v)) E.v = 0;
+    for (var q = 0; q < ids.length; q++) if (!EXPR_VARS[ids[q]]) { var fv = parseFloat(this.dv(ids[q])); E[ids[q]] = isNaN(fv) ? 0 : fv; }
+    return E;
+  };
   P.dv = function (key) {
     var d = this.data, s = this.sfx, hv;
+    /* a # in a field name stands for the copy number in a repeater: r#_pos is r1_pos, r2_pos ... */
+    if (key && key.indexOf('#') >= 0) {
+      var nk = key.split('#').join(this.repN == null ? '' : String(this.repN));
+      hv = this.heldV(nk); if (hv) return hv.v;
+      return d[nk];
+    }
     if (s) { hv = this.heldV(key + s); if (hv) return hv.v; var v = d[key + s]; if (v != null) return v; }
     hv = this.heldV(key); if (hv) return hv.v;
     return d[key];
@@ -1211,6 +1351,26 @@
     it.t = t;
     this.matrix(node, it, t);
     var active = L.visible !== false && t >= L.start && t < L.end && L.type !== 'null';
+    /* "hide when this field is empty": hidden on air until the field has something in it */
+    if (active && L.emptyKey) {
+      var ekv = this.dv(L.emptyKey);
+      if (ekv === '' || (ekv != null && /^\s*$/.test(String(ekv))) || (ekv == null && this.live)) active = false;
+    }
+    /* groups: a null set as a group passes on its opacity and its in/out times, and can clip what is inside */
+    var gop = 1, gclip = null;
+    if (L.parent && L.type !== 'null') {
+      var gp = node.byId[L.parent], gd = 0;
+      while (gp && gd < 12) {
+        var GL = this.viewOf(gp);
+        if (GL.type === 'null' && GL.group) {
+          if (GL.visible === false || t < GL.start || t >= GL.end) active = false;
+          gop *= Math.max(0, Math.min(100, evalProp(GL, 'op', t, pr))) / 100;
+          if (!gclip && GL.mask && GL.mask.on) { this.renderItem(node, gp, t, wall); gclip = gp; }
+        }
+        gp = GL.parent ? node.byId[GL.parent] : null; gd++;
+      }
+    }
+    it.gop = gop;
     if (active && it.matteItem) {
       if (it.multi) { for (var mq = 0; mq < it.matteList.length; mq++) this.renderItem(node, it.matteList[mq].it, t, wall); }
       else {
@@ -1318,8 +1478,9 @@
       } else if (L.type === 'shape') {
         this.size(node, it, L, t, wall, ev);
         S(it, 'width', r4(it.w) + 'px'); S(it, 'height', r4(it.h) + 'px');
-        S(it, 'background', L.gradient ? 'linear-gradient(' + r4(ev('gradAngle')) + 'deg,' + css(ev('fill')) + ',' + css(ev('fill2')) + ')' : css(ev('fill')));
-        S(it, 'borderRadius', L.shape === 'ellipse' ? '50%' : (L.shape === 'poly' ? '0px' : r4(ev('radius')) + 'px'));
+        if (L.shape === 'bar') S(it, 'background', barCSS(it.w, it.h, ev, L));
+        else S(it, 'background', L.gradient ? 'linear-gradient(' + r4(ev('gradAngle')) + 'deg,' + css(ev('fill')) + ',' + css(ev('fill2')) + ')' : css(ev('fill')));
+        S(it, 'borderRadius', L.shape === 'ellipse' ? '50%' : (L.shape === 'poly' || (L.shape === 'bar' && ev('slant')) ? '0px' : r4(ev('radius')) + 'px'));
         var sw = ev('strokeW');
         S(it, 'boxShadow', sw > 0 ? 'inset 0 0 0 ' + r4(sw) + 'px ' + css(ev('stroke')) : 'none');
       } else if (L.type === 'image') {
@@ -1526,10 +1687,20 @@
           var rp = L.rep || {}, rn2 = it.subs.length, gx = rp.dir === 'h' ? (+rp.gap || 0) : 0, gy = rp.dir === 'h' ? 0 : (+rp.gap || 0);
           var shown = rn2, first = rp.first == null ? 1 : Math.round(+rp.first || 0), stag = +rp.stagger || 0, sc = it.sub.comp, st0 = this.subTime(it, t), ri;
           if (rp.countKey) { var cv = parseFloat(this.dv(rp.countKey)); if (!isNaN(cv)) shown = Math.max(0, Math.min(rn2, Math.round(cv))); }
-          it.w = sc.w + Math.abs(gx) * (rn2 - 1); it.h = sc.h + Math.abs(gy) * (rn2 - 1);
+          var horiz = rp.dir === 'h', pitch = horiz ? gx : gy, rsc = 1;
+          if (rp.fill) {
+            /* fill mode: the copies shown share a fixed height (or width), so 3 rows or 10 rows fill the same area */
+            var area = Math.max(1, +rp.area || (horiz ? sc.w * rn2 : sc.h * rn2));
+            pitch = area / Math.max(1, shown);
+            if (rp.fit === 'scale') rsc = Math.max(0.01, pitch / Math.max(1, (horiz ? sc.w : sc.h) + (+rp.inset || 0)));
+            gx = horiz ? pitch : 0; gy = horiz ? 0 : pitch;
+            it.w = horiz ? area : sc.w * rsc; it.h = horiz ? sc.h * rsc : area;
+          } else { it.w = sc.w + Math.abs(gx) * (rn2 - 1); it.h = sc.h + Math.abs(gy) * (rn2 - 1); }
           S(it, 'width', it.w + 'px'); S(it, 'height', it.h + 'px');
+          var pc = this.repCount, pp = this.repPitch;
+          this.repCount = shown; this.repPitch = Math.abs(pitch);
           for (ri = 0; ri < rn2; ri++) {
-            var rw = it.subs[ri], vis = ri < shown, rtf = 'translate(' + r4(gx * ri) + 'px,' + r4(gy * ri) + 'px)';
+            var rw = it.subs[ri], vis = ri < shown, rtf = 'translate(' + r4(gx * ri) + 'px,' + r4(gy * ri) + 'px)' + (rsc !== 1 ? ' scale(' + r4(rsc) + ')' : '');
             if (rw.vis !== vis) { rw.vis = vis; rw.el.style.display = vis ? 'block' : 'none'; bump(it, 'row'); }
             if (rw.tf !== rtf) { rw.tf = rtf; rw.el.style.transform = rtf; bump(it, 'row'); }
             if (!vis) continue;
@@ -1538,6 +1709,7 @@
             this.renderComp(rw.node, Math.min(st0 - ri * stag, sc.duration - 0.001), wall);
             this.sfx = ps; this.repN = pn;
           }
+          this.repCount = pc; this.repPitch = pp;
         } else if (it.sub) {
           it.w = it.sub.comp.w; it.h = it.sub.comp.h;
           S(it, 'width', it.w + 'px'); S(it, 'height', it.h + 'px');
@@ -1567,12 +1739,20 @@
       return;
     }
 
-    var op = Math.max(0, Math.min(100, ev('op'))) / 100 * (it.uop == null ? 1 : it.uop);
+    var op = Math.max(0, Math.min(100, ev('op'))) / 100 * (it.uop == null ? 1 : it.uop) * (it.gop == null ? 1 : it.gop);
+    if (gclip && !it.isMatte && !it.isTexMask) this.groupClip(it, gclip, evalProp);
+    else if (it.hold && it.hc.gc) { it.hc.gc = ''; it.hold.style.webkitClipPath = ''; it.hold.style.clipPath = ''; }
     S(it, 'opacity', String(r4(op)));
     it.op = op;
 
     var mk = L.mask;
-    if (L.type === 'shape' && L.shape === 'poly' && L.pts && L.pts.length > 2) {
+    var barSl = L.type === 'shape' && L.shape === 'bar' ? Math.max(-it.w, Math.min(it.w, ev('slant'))) : 0;
+    if (barSl) {
+      /* a slanted bar: a parallelogram, leaning right for a positive slant */
+      var bs = Math.abs(barSl), bcp = barSl > 0 ? 'polygon(' + r4(bs) + 'px 0px,' + r4(it.w) + 'px 0px,' + r4(it.w - bs) + 'px ' + r4(it.h) + 'px,0px ' + r4(it.h) + 'px)'
+        : 'polygon(0px 0px,' + r4(it.w - bs) + 'px 0px,' + r4(it.w) + 'px ' + r4(it.h) + 'px,' + r4(bs) + 'px ' + r4(it.h) + 'px)';
+      if (it.c.cp !== bcp) { it.c.cp = bcp; el.style.webkitClipPath = bcp; el.style.clipPath = bcp; bump(it, 'cp'); }
+    } else if (L.type === 'shape' && L.shape === 'poly' && L.pts && L.pts.length > 2) {
       /* custom outline: corner points given as fractions of the box */
       var pp = [], pi;
       for (pi = 0; pi < L.pts.length; pi++) pp.push(r4(L.pts[pi][0] * it.w) + 'px ' + r4(L.pts[pi][1] * it.h) + 'px');
@@ -2080,6 +2260,32 @@
     return 'url(#' + mb.id + ')';
   };
 
+  /* clips a layer to the crop mask of its group (a rectangle, rounded or not, or an ellipse in the group's space) */
+  P.groupClip = function (it, g, ev0) {
+    var GL = g.view || g.layer, pr = this.project, t = g.t == null ? it.t : g.t, m = g.wm || IDENT;
+    var x = ev0(GL, 'mx', t, pr), y = ev0(GL, 'my', t, pr), w = ev0(GL, 'mw', t, pr), h = ev0(GL, 'mh', t, pr), r = Math.max(0, Math.min(ev0(GL, 'mr', t, pr), w / 2, h / 2)), pts = [], k;
+    if (GL.mask.shape === 'ellipse') {
+      for (k = 0; k < 48; k++) { var a = k / 48 * Math.PI * 2; pts.push([x + w / 2 + Math.cos(a) * w / 2, y + h / 2 + Math.sin(a) * h / 2]); }
+    } else if (r > 0.5) {
+      var cs = [[x + w - r, y + r, -90], [x + w - r, y + h - r, 0], [x + r, y + h - r, 90], [x + r, y + r, 180]];
+      for (k = 0; k < 4; k++) for (var q = 0; q <= 6; q++) { var b = (cs[k][2] + q * 15) * Math.PI / 180; pts.push([cs[k][0] + Math.cos(b) * r, cs[k][1] + Math.sin(b) * r]); }
+    } else pts = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+    var out = [];
+    for (k = 0; k < pts.length; k++) { var p = apply(m, pts[k][0], pts[k][1]); out.push(r4(p[0]) + 'px ' + r4(p[1]) + 'px'); }
+    var cp = 'polygon(' + out.join(',') + ')';
+    this.ensureHold(it);
+    if (it.hold && it.hc.gc !== cp) { it.hc.gc = cp; it.hold.style.webkitClipPath = cp; it.hold.style.clipPath = cp; bump(it, 'gclip'); }
+  };
+  P.ensureHold = function (it) {
+    if (!it.hold) {
+      var outer = it.wrap || it.el, hd = document.createElement('div');
+      if (!outer.parentNode) return;
+      hd.style.cssText = 'position:absolute;left:0;top:0;width:0;height:0;overflow:visible;';
+      outer.parentNode.insertBefore(hd, outer);
+      hd.appendChild(outer);
+      it.hold = hd; it.hc = {};
+    }
+  };
   P.shadowHold = function (it, f) {
     if (!it.hold) {
       var outer = it.wrap || it.el, hd = document.createElement('div');
@@ -2121,7 +2327,7 @@
     var image, sync = false, radius = '0px';
     if (ML.type === 'shape' && ML.shape === 'poly' && ML.pts && simple && !luma && !inv) {
       image = polyMask(ML.pts, parseColor(evalProp(ML, 'fill', M.t, this.project))[3]); sync = true;
-    } else if (ML.type === 'shape' && ML.shape === 'poly') {
+    } else if (ML.type === 'shape' && (ML.shape === 'poly' || ML.shape === 'bar')) {
       image = null;
     } else if (ML.type === 'shape' && simple && !luma && !inv && !ML.gradient) {
       /* a plain shape (rectangle, rounded or ellipse) of one colour: clip to it instead of drawing a mask picture.
@@ -2195,7 +2401,7 @@
   /* can this masked layer share its mask wrapper with its neighbour? Only with a plain, fully opaque shape mask in normal
      alpha mode, where clipping the layers together looks exactly like clipping each one */
   function groupable(L, ML) {
-    if (!ML || ML.type !== 'shape' || ML.shape === 'poly' || ML.gradient || (ML.mask && ML.mask.on)) return false;
+    if (!ML || ML.type !== 'shape' || ML.shape === 'poly' || ML.shape === 'bar' || ML.gradient || (ML.mask && ML.mask.on)) return false;
     if ((L.matteMode || 'alpha') !== 'alpha' || L.shadow || (L.blend && L.blend !== 'normal')) return false;
     var a = ML.a || {}, p = ML.p || {};
     if (a.fill || a.op || (p.op != null && p.op !== 100) || a.blur || (p.blur || 0) > 0) return false;
@@ -2255,7 +2461,7 @@
     function al(c) { return 'rgba(0,0,0,' + (Math.round(parseColor(c)[3] * op * 1000) / 1000) + ')'; }
     var poly = ML.type === 'shape' && ML.shape === 'poly' && ML.pts ? ML.pts : null;
     if (straight && simple) {
-      if (poly) image = null;
+      if (poly || ML.shape === 'bar') image = null;
       else if (ML.type === 'shape') {
         var rad = M.c.borderRadius || '0px', f1 = al(evalProp(ML, 'fill', M.t, pr));
         if (rad === '0px') image = ML.gradient ? 'linear-gradient(' + r4(evalProp(ML, 'gradAngle', M.t, pr)) + 'deg,' + f1 + ',' + al(evalProp(ML, 'fill2', M.t, pr)) + ')' : 'linear-gradient(' + f1 + ',' + f1 + ')';
@@ -2271,7 +2477,7 @@
     var pts = [apply(m, 0, 0), apply(m, w, 0), apply(m, w, h), apply(m, 0, h)], bx = Infinity, by = Infinity, ex = -Infinity, ey = -Infinity, i;
     for (i = 0; i < 4; i++) { bx = Math.min(bx, pts[i][0]); by = Math.min(by, pts[i][1]); ex = Math.max(ex, pts[i][0]); ey = Math.max(ey, pts[i][1]); }
     var bw = Math.max(1, ex - bx), bh = Math.max(1, ey - by);
-    if (ML.type === 'shape' && simple) {
+    if (ML.type === 'shape' && simple && ML.shape !== 'bar') {
       /* shapes at any angle, skew or corner radius: an exact vector picture, kept so repeated poses are instant */
       var radc = M.c.borderRadius || '0px', a1 = Math.round(parseColor(evalProp(ML, 'fill', M.t, pr))[3] * op * 1000) / 1000;
       var a2 = ML.gradient ? Math.round(parseColor(evalProp(ML, 'fill2', M.t, pr))[3] * op * 1000) / 1000 : a1, ga = ML.gradient ? r4(evalProp(ML, 'gradAngle', M.t, pr)) : 0;
@@ -2636,6 +2842,6 @@
   root.CGRuntime = {
     Player: Player, evalProp: evalProp, DEF: DEF, COLOR_PROPS: COLOR_PROPS, parseColor: parseColor, toHex: toHex, css: css,
     bezier: bezier, easeCurve: easeCurve, matteSpecs: matteSpecs, baseProp: baseProp, BOOLS: BOOLS, NUMS: NUMS, normColor: normColor, swatchColor: swatchColor, resolveSrc: resolveSrc, mul: mul, invert: invert, apply: apply, translate: translate,
-    texTile: texTile, TEX_CSS: TEX_CSS, updKey: updKey, UPD_CH: UPD_CH, installFonts: installFonts, parseData: parseData, bindCaspar: bindCaspar, parseTable: parseTable, parseSeries: parseSeries, parseDual: parseDual, cellFields: cellFields, cellMap: cellMap, TEX_PREVIEW: TEX_PREVIEW, TEXF: TEXF, TEXP: TEXP
+    texTile: texTile, TEX_CSS: TEX_CSS, updKey: updKey, UPD_CH: UPD_CH, installFonts: installFonts, parseData: parseData, bindCaspar: bindCaspar, parseTable: parseTable, parseSeries: parseSeries, parseDual: parseDual, cellFields: cellFields, cellMap: cellMap, TEX_PREVIEW: TEX_PREVIEW, TEXF: TEXF, TEXP: TEXP, compileExpr: compileExpr, exprFields: exprFields
   };
 })(typeof window !== 'undefined' ? window : this);
