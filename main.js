@@ -278,6 +278,94 @@ ipcMain.handle('latestRelease', async () => {
       assets: (j.assets || []).map((a) => ({ name: a.name, url: a.browser_download_url, size: a.size })) };
   } catch (e) { log('update check failed', e && e.message); return { error: (e && e.message) || 'no connection' }; }
 });
+/* ---------- installing an update from inside the app ----------
+   The installer that suits this copy of CG Motion is downloaded from the GitHub release (only from GitHub),
+   checked against the size GitHub gives, then:
+   Windows installer: run quietly over the installed copy and CG Motion starts again (NSIS /S --force-run).
+   Windows portable: the new portable .exe is saved next to this one and started.
+   Linux AppImage: the new AppImage replaces this file and starts.
+   Linux .deb: installed with the system's password prompt (pkexec), or handed to the software installer.
+   Mac: the .dmg is opened so the app can be dragged to Applications. */
+function installKind() {
+  if (process.platform === 'win32') return process.env.PORTABLE_EXECUTABLE_FILE ? 'portable' : 'nsis';
+  if (process.platform === 'linux') return process.env.APPIMAGE ? 'appimage' : 'deb';
+  if (process.platform === 'darwin') return 'dmg';
+  return 'other';
+}
+ipcMain.handle('updateKind', async () => ({ kind: installKind(), packaged: app.isPackaged }));
+let updFile = null;
+ipcMain.handle('downloadUpdate', async (e, o) => {
+  const url = String((o && o.url) || ''), name = path.basename(String((o && o.name) || 'update'));
+  if (!/^https:\/\/github\.com\/regemarkfp\/CG-Motion\/releases\/download\//.test(url)) return { error: 'not a CG Motion download' };
+  const dir = path.join(app.getPath('temp'), 'cg-motion-update');
+  await fs.promises.mkdir(dir, { recursive: true });
+  const file = path.join(dir, name), part = file + '.part';
+  try {
+    const { net } = require('electron');
+    const r = await net.fetch(url, { headers: { 'User-Agent': 'CG-Motion/' + app.getVersion() } });
+    if (!r.ok || !r.body) return { error: 'GitHub answered ' + r.status };
+    const total = +(o.size || r.headers.get('content-length') || 0);
+    const out = fs.createWriteStream(part), reader = r.body.getReader();
+    let got = 0, lastSent = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      got += value.length;
+      if (!out.write(Buffer.from(value))) await new Promise((res) => out.once('drain', res));
+      const now = Date.now();
+      if (now - lastSent > 150) { lastSent = now; try { e.sender.send('updateProgress', { got, total }); } catch (er) {} }
+    }
+    await new Promise((res, rej) => out.end((er) => (er ? rej(er) : res())));
+    if (total && got !== total) { await fs.promises.unlink(part).catch(() => {}); return { error: 'the download was incomplete (' + got + ' of ' + total + ' bytes)' }; }
+    await fs.promises.rename(part, file);
+    e.sender.send('updateProgress', { got, total: total || got });
+    updFile = file;
+    log('update downloaded', file, got + ' bytes');
+    return { file, size: got };
+  } catch (er) { log('update download failed', er && er.message); return { error: (er && er.message) || 'download failed' }; }
+});
+ipcMain.handle('installUpdate', async () => {
+  const file = updFile;
+  if (!file || !fs.existsSync(file)) return { error: 'nothing downloaded' };
+  const { spawn, execFile } = require('child_process');
+  const kind = installKind();
+  try {
+    if (kind === 'nsis') {
+      spawn(file, ['/S', '--force-run'], { detached: true, stdio: 'ignore' }).unref();
+      setTimeout(() => app.exit(0), 300);
+      return { ok: true, quit: true };
+    }
+    if (kind === 'portable') {
+      const target = path.join(path.dirname(process.env.PORTABLE_EXECUTABLE_FILE), path.basename(file));
+      await fs.promises.copyFile(file, target);
+      spawn(target, [], { detached: true, stdio: 'ignore' }).unref();
+      setTimeout(() => app.exit(0), 300);
+      return { ok: true, quit: true, note: 'The new portable copy is ' + target + '. You can delete the old one.' };
+    }
+    if (kind === 'appimage') {
+      const target = process.env.APPIMAGE, tmp = target + '.new';
+      await fs.promises.copyFile(file, tmp);
+      await fs.promises.chmod(tmp, 0o755);
+      await fs.promises.rename(tmp, target);
+      const env = Object.assign({}, process.env); delete env.APPIMAGE; delete env.APPDIR; delete env.ARGV0; delete env.OWD;
+      spawn(target, [], { detached: true, stdio: 'ignore', env }).unref();
+      setTimeout(() => app.exit(0), 300);
+      return { ok: true, quit: true };
+    }
+    if (kind === 'deb') {
+      const ok = await new Promise((res) => execFile('pkexec', ['dpkg', '-i', file], (er) => res(!er)));
+      if (ok) {
+        spawn(process.execPath, process.argv.slice(1), { detached: true, stdio: 'ignore' }).unref();
+        setTimeout(() => app.exit(0), 300);
+        return { ok: true, quit: true };
+      }
+      await shell.openPath(file);
+      return { ok: true, note: 'The package was opened in the software installer. Install it, then start CG Motion again.' };
+    }
+    await shell.openPath(file);
+    return { ok: true, note: 'The disk image is open. Drag CG Motion to Applications, replacing the old one, then start it again.' };
+  } catch (er) { log('update install failed', er && er.message); return { error: (er && er.message) || 'could not start the installer' }; }
+});
 /* only CG Motion's own GitHub pages and downloads are opened from here */
 ipcMain.handle('openExternal', async (e, url) => {
   const u = String(url || '');

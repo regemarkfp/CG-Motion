@@ -76,7 +76,7 @@ File > Publish templates to Vercel (`app/js/vercel.js`) uploads every template o
 
 ### Updates
 
-CG Motion checks the latest GitHub release a few seconds after it starts (main.js `latestRelease`, app/js/update.js) and offers the installer for the computer it runs on. About > Check for updates... checks by hand; About > Check for updates when CG Motion starts switches the start-up check off. It only opens pages and downloads under github.com/regemarkfp/CG-Motion, and installs nothing itself.
+CG Motion checks the latest GitHub release a few seconds after it starts (main.js `latestRelease`, app/js/update.js) and offers the installer for the computer it runs on. About > Check for updates... checks by hand; About > Check for updates when CG Motion starts switches the start-up check off. It only opens pages and downloads under github.com/regemarkfp/CG-Motion. Since 1.8, *Update now* downloads the asset that suits this copy (main.js `downloadUpdate`, from github.com/regemarkfp/CG-Motion/releases/download only, size checked) into the temp folder and *Restart and update* (`installUpdate`) installs it: NSIS Setup run with `/S --force-run`; portable .exe saved next to the running one (`PORTABLE_EXECUTABLE_FILE`) and started; AppImage written over `$APPIMAGE` and started; .deb through `pkexec dpkg -i` (else handed to the software installer); the .dmg opened on a Mac. Run from the folder (not packaged) it falls back to the browser download. Help > Check for updates... checks by hand too.
 
 ### From the folder (while working on the app)
 
@@ -200,12 +200,12 @@ Tick **Motion blur** under Effects on a layer. It is blurred along the way it tr
 - **Skew**: Skew X and Skew Y sit with the other transform properties, keyframe like them and can be mapped to CasparCG fields.
 - **Nodes** (button under the viewer): every layer of the open composition as a box. Drag from the blue dot on the right of a layer onto another layer to make it that layer's parent; drag from the orange dot to use it as a mask for that layer. Several orange links into one layer combine into a single mask: click the + on a link to switch it between add, subtract (cut a hole) and intersect. The x on a link removes it. Layers can be dragged around and *Tidy up* lays them out again. The same combined mask can be edited in the inspector under Matte.
 - **Repeater** (toolbar): select the layers that make one row (or column), click Repeater and name it. They become a small composition that is repeated; set Copies, Direction (down or across), Spacing in pixels and Stagger (frames of delay per copy) under Composition layer in the inspector. Every copy looks and animates the same but has its own fields: a field `name` inside becomes `name1`, `name2`, ... and plain `name` sets all copies at once. Type `{#}` in any text for the copy number. An optional field sets how many copies show on air. Double-click the repeater to edit the row; every copy follows.
-- **Repeater fill** (1.7): *Fill a fixed height* spreads the copies shown over a set area (pitch = area / copies shown), optionally scaling each copy to fit. A `#` in a field name takes the copy number in place (`r#_pos` gives `r1_pos`, as RFP Manager sends standings).
-- **Formulas** (1.7): a mapped property can use *Formula*, e.g. `297 + (n - 1) * (640 / rows)`. Names: `v` (the mapped field), `base` (designed value), `n`, `count`, `pitch` (repeater), any other name reads that field. Evaluated by a small parser in runtime.js (no eval).
-- **Bar graph** (1.7): *Layer > New bar graph* is a shape with Value, Value 2, Maximum, Slant, grows from left / right / centre, Grow % and a Track colour, drawn as hard-edged gradients with a parallelogram clip.
-- **Groups** (1.7): *Layer > Group selected layers* (Ctrl+G) parents the layers to a null with *Group* ticked: its opacity, In/Out and visibility pass to the layers inside, and its crop mask can clip them (a clip-path on a holder in composition space).
-- **If empty** (1.7): hides a layer while a chosen field is empty (on air: until the field arrives with something in it).
-- **Sample data** (1.7): the Control tab loads test values from JSON, CasparCG XML or name = value lines, and *Keep as sample data* stores them in the project (`project.sample`, left out of exports).
+- **Repeater fill** (1.8): *Fill a fixed height* spreads the copies shown over a set area (pitch = area / copies shown), optionally scaling each copy to fit. A `#` in a field name takes the copy number in place (`r#_pos` gives `r1_pos`, as RFP Manager sends standings).
+- **Formulas** (1.8): a mapped property can use *Formula*, e.g. `297 + (n - 1) * (640 / rows)`. Names: `v` (the mapped field), `base` (designed value), `n`, `count`, `pitch` (repeater), any other name reads that field. Evaluated by a small parser in runtime.js (no eval).
+- **Bar graph** (1.8): *Layer > New bar graph* is a shape with Value, Value 2, Maximum, Slant, grows from left / right / centre, Grow % and a Track colour, drawn as hard-edged gradients with a parallelogram clip.
+- **Groups** (1.8): *Layer > Group selected layers* (Ctrl+G) parents the layers to a null with *Group* ticked: its opacity, In/Out and visibility pass to the layers inside, and its crop mask can clip them (a clip-path on a holder in composition space).
+- **If empty** (1.8): hides a layer while a chosen field is empty (on air: until the field arrives with something in it).
+- **Sample data** (1.8): the Control tab loads test values from JSON, CasparCG XML or name = value lines, and *Keep as sample data* stores them in the project (`project.sample`, left out of exports).
 - **Matte**: in the inspector, *Mask with* lets any layer (shape, text, image, sequence, Lottie, composition) act as the mask for another, in alpha, inverted alpha or luma mode.
 - **Stop markers** (M key): `play()` runs to the first marker, `next()` to the following one, `stop()` plays from the last marker to the end and clears.
 - **Invokes** (Control tab): named functions that play a frame range. Target the main timeline, or a composition layer set to *Runs independently* so it animates without disturbing anything else. Call them with `CG 1-20 INVOKE 1 "name"`.
@@ -217,7 +217,7 @@ Tick **Motion blur** under Effects on a layer. It is blurred along the way it tr
 
 To check an exported file in Chrome, open it and add `#preview` to the address: P = play, N = next, S = stop.
 
-### OGraf graphics (1.7.0)
+### OGraf graphics (1.8)
 
 *File > Export as OGraf graphic...* turns the template into an [EBU OGraf](https://ograf.ebu.io) v1 graphic, so it runs in any OGraf renderer or controller, not only CasparCG. Each template gets its own folder, `OGraf/<name>/` in the project folder (in the browser version, a `<name>.ograf.zip` download):
 

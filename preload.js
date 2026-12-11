@@ -20,6 +20,10 @@ contextBridge.exposeInMainWorld('cgNative', {
   probeUrl: (url) => ipcRenderer.invoke('probeUrl', url),
   latestRelease: () => ipcRenderer.invoke('latestRelease'),
   openExternal: (url) => ipcRenderer.invoke('openExternal', url),
+  updateKind: () => ipcRenderer.invoke('updateKind'),
+  downloadUpdate: (o) => ipcRenderer.invoke('downloadUpdate', o),
+  installUpdate: () => ipcRenderer.invoke('installUpdate'),
+  onUpdateProgress: (fn) => { ipcRenderer.removeAllListeners('updateProgress'); ipcRenderer.on('updateProgress', (e, p) => fn(p)); },
   platform: process.platform,
   arch: process.arch,
   reportError: (m) => ipcRenderer.send('rendererError', String(m).slice(0, 2000))
