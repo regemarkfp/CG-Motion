@@ -13,7 +13,7 @@ contextBridge.exposeInMainWorld('cgNative', {
   onOpenFile: (fn) => ipcRenderer.on('openFile', (e, p) => fn(p)),
   booted: () => ipcRenderer.send('booted'),
   snapshot: (o) => ipcRenderer.invoke('snapshot', o),
-  fontFaces: (list) => ipcRenderer.invoke('fontFaces', list),
+  fontFaces: (list, opt) => ipcRenderer.invoke('fontFaces', list, opt),
   savePdf: (o) => ipcRenderer.invoke('savePdf', o),
   vercelToken: (op, value) => ipcRenderer.invoke('vercelToken', op, value),
   vercelApi: (o) => ipcRenderer.invoke('vercelApi', o),

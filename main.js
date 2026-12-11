@@ -312,7 +312,9 @@ ipcMain.handle('writeTo', async (e, folder, name, data) => {
 
 /* ---------- fonts installed on this computer, embedded into exported templates ---------- */
 const fontIndex = require('./fontindex.js');
-ipcMain.handle('fontFaces', async (e, wanted) => {
+ipcMain.handle('fontFaces', async (e, wanted, opt) => {
+  /* fresh: read the font folders again, so fonts installed while CG Motion is open are found */
+  if (opt && opt.fresh) fontIndex.reset();
   const faces = fontIndex.index(path.join(app.getPath('userData'), 'font-index.json')), out = [], read = {};
   for (const w of wanted || []) {
     const f = fontIndex.find(faces, w.family, w.weight, w.italic);
