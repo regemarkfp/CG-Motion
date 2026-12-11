@@ -6,7 +6,7 @@ Oct 9, 2026 · @Ruan
 
 CG Motion is a timeline editor for CasparCG HTML templates, made by RegemarkFP. You design graphics with layers and keyframes, mark which text, pictures and colours CasparCG can change, and export each composition as a single HTML file that plays on air.
 
-This guide covers **version 1.5**. It is updated with every release; the release notes at the end list what changed.
+This guide covers **version 1.6**. It is updated with every release; the release notes at the end list what changed.
 
 ## Getting started
 
@@ -556,6 +556,8 @@ In the composition settings (click an empty spot in the viewer), **Stop plays th
 
 **Working inside a pre-comp?** Export template writes the template the open composition belongs to, so your change lands in the file CasparCG plays. If the pre-comp is used in several templates, all of them are written. The CasparCG panel works on that template too. To write the pre-comp as a template of its own, use **File > Export this composition on its own**.
 
+**Add fonts used** (next to Fonts in the Assets panel) adds every font the project's text uses, in each weight and italic, from this computer or from Google Fonts, the same way the Affinity import does. Use it on a project whose fonts show wrong.
+
 **Fonts travel with the template.** When you export, the desktop app embeds every font the template's text uses, from the fonts installed on this PC: the right files for each weight and italic. The CasparCG PC doesn't need them installed. Fonts under **Assets > Fonts** come first. The status bar lists the fonts that were embedded, any that aren't installed here, and any whose licence doesn't allow embedding.
 
 ### Exporting
@@ -696,6 +698,8 @@ Opening an After Effects or Fusion file in CG Motion shows these steps.
 Before anything is imported, a window lists every artboard in the file with its size and how many layers it has, next to Affinity's own preview. Tick the ones you want: each ticked artboard becomes its own composition.
 
 - Artboards the same size as the project (the size of its main composition, for example 1920 × 1080) are marked **project size** and are ticked to start with. Tick any others too; they keep their own size.
+- Artboards that are the same shape as the project but bigger or smaller, for example 16000 × 9000 artboards for a 1920 × 1080 project, are marked **scaled to 1920 × 1080** and ticked too. They come in at the project's size: every position, size, text, corner, outline and shadow is scaled, and drawn artwork is made at that size, so the templates stay light. Untick **Scale artboards that are the shape of the project** to keep their own size instead.
+- **Add the fonts the file uses to the project** (on by default) puts every font the text uses, in each weight and italic, under **Assets > Fonts**, so the editor shows the right fonts and they travel inside the templates. The desktop app takes them from the fonts installed on this computer (on Windows the Fonts folder, including fonts installed just for your user); fonts that are not installed are fetched from Google Fonts when they are free fonts there, such as Barlow and Saira. The import report says where each one came from and names any that were not found.
 - **Project size only**, **All** and **None** tick quickly. Artboards with nothing on them are marked **empty**; artwork that sits outside every artboard is listed as its own line.
 - **Where to:** **Add them to this project** puts the new compositions next to the ones you have (names that are already used get a number), so you can bring designs into a show you are already building. **Start a new project with them** replaces the open project (it asks first when there are unsaved changes). When CG Motion has just started and nothing is open yet, a new project is chosen for you.
 - Adding to the project can be undone with **Undo**.
@@ -713,7 +717,7 @@ Before anything is imported, a window lists every artboard in the file with its 
 
 ### Check before going on air
 
-- **Fonts:** an Affinity file does not contain fonts. Install them on this PC (export embeds them in the templates), or add the font files under **Assets > Fonts**. The import report lists the fonts used.
+- **Fonts:** an Affinity file does not contain fonts, so they are added from this computer or Google Fonts (see Choosing the artboards). A font found in neither place is named in the report: install it, or add its files under **Assets > Fonts**.
 - The report shows Affinity's own preview of the file; compare each composition with it.
 - Adjustment layers, live filters, glows, bevels and Affinity-only blend modes (Add, Linear Light and others) are left out or replaced with the nearest mode; the report names each one.
 - If a file can't be read at all, the small preview Affinity stores inside it is imported instead, and the report says so. Export a PSD from Affinity for full quality.
@@ -767,6 +771,7 @@ A new row is added here, newest first, with every release, listing what's new an
 
 | Version | Released | What's new | Fixes |
 | --- | --- | --- | --- |
+| 1.6 | 9 December 2026 | Affinity artboards the shape of the project but another size (16000 × 9000 for a 1920 × 1080 project) are scaled to the project size; the fonts an Affinity file uses are added to the project from this computer's fonts or Google Fonts; Add fonts used in the Assets panel does the same for any project | Affinity files designed at a large size came in as huge compositions: slow to import (half a minute), with the biggest artwork left out and fonts falling back to others. They now come in at the project size in a few seconds, complete, with their own fonts. |
 | 1.5 | 9 December 2026 | Affinity import asks which artboards to bring in: every artboard is listed with its size, those the size of the project are ticked, and the chosen ones can be added to the open project as new compositions or start a new project | Importing an Affinity file no longer throws away the open project: it can now be added to it, and Undo takes the import back out. |
 | 1.4 | 29 November 2026 | CG Motion in a web browser, hosted on Vercel, with the project kept in the browser between visits; a CG Motion website with download buttons for each computer and the release notes; File > Publish templates to Vercel, which puts every template at its own web address for CasparCG, vMix and OBS, and lets the CasparCG panel load them from there | In the browser version the New project form no longer asks for a folder it cannot use, and the start screen no longer lists recent files it cannot open. |
 | 1.3 | 19 November 2026 | Checks for a newer version when it starts, with a Download button for this computer's installer; an About menu with About CG Motion, Check for updates and a switch for the start-up check. Masks made from a plain shape are drawn as a clip, and layers next to each other that share such a mask are clipped together, so many masked layers play much more smoothly | A layer masked by a mask at 0 scale (for example at the start of a wipe that scales open) showed in full instead of hidden, then jumped to the mask once it grew. It now stays hidden until the mask has a size. |
