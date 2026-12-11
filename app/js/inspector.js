@@ -353,6 +353,7 @@ Inspector.build = function () {
       })(), btn('Clear', function () { c.bg = ''; App.commit(); }, 'Transparent backdrop')])]),
       h('p', { class: 'hint', text: 'The backdrop is only for previewing here. Exported templates are always transparent.' }),
       full([ca('outReverse', 'Stop plays the animation backwards', 'check')]),
+      full([ca('stopJumps', 'STOP before the last stop marker jumps to it (else it plays backwards from where it is)', 'check')]),
       grid([attr('Motion blur shutter (°)', 'number', function () { return c.shutter == null ? 180 : c.shutter; }, function (v) { c.shutter = Math.max(0, Math.min(720, Math.round(v))); })]),
       h('p', { class: 'hint', text: '180° is the film look; 360° doubles the smear, 90° halves it. Only layers with Motion blur ticked are blurred.' })
     ]);
