@@ -208,7 +208,7 @@ Panels.assets = function (el) {
 
   var titles = { image: 'Images', sequence: 'Image sequences', lottie: 'Lottie animations', font: 'Fonts' };
   ['image', 'sequence', 'lottie', 'font'].forEach(function (g) {
-    el.appendChild(h('div', { class: 'ghead', text: titles[g] }));
+    el.appendChild(h('div', { class: 'ghead', text: titles[g] }, g === 'font' ? [pbtn('Add fonts used', function () { IO.addProjectFonts(); }, 'Add every font the text in this project uses: from this computer, or from Google Fonts when it is not installed')] : null));
     if (!groups[g].length) el.appendChild(h('div', { class: 'hint', text: 'None yet.' }));
     groups[g].sort(function (a, b) { return natCmp(a.name, b.name); }).forEach(function (a) {
       var thumb = g === 'image' ? h('img', { class: 'th', src: a.src }) : g === 'sequence' ? h('img', { class: 'th', src: a.frames[Math.floor(a.frames.length / 2)] }) :

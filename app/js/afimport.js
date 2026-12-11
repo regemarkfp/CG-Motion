@@ -229,6 +229,15 @@ AFI.stats = function (n) {
   return s;
 };
 
+/* every size in a composition times s: positions, sizes, text, corners, outlines, shadows and blur */
+AFI.SCALE_KEYS = ['x', 'y', 'w', 'h', 'ax', 'ay', 'fontSize', 'tracking', 'radius', 'strokeW', 'shX', 'shY', 'shBlur', 'blur', 'padL', 'padR', 'padT', 'padB'];
+AFI.scaleComp = function (comp, s) {
+  comp.layers.forEach(function (L) {
+    AFI.SCALE_KEYS.forEach(function (k) { if (typeof L.p[k] === 'number') L.p[k] = Math.round(L.p[k] * s * 100) / 100; });
+    ['maxW', 'wrapW', 'padL', 'padR', 'padT', 'padB'].forEach(function (k) { if (typeof L[k] === 'number' && L[k]) L[k] = Math.round(L[k] * s * 100) / 100; });
+  });
+};
+
 /* ---------- conversion ---------- */
 AFI.convert = async function (u8, name, opts) {
   opts = opts || {};
@@ -437,8 +446,12 @@ AFI.convert = async function (u8, name, opts) {
       var boards = sp.nodes.filter(function (n) { return n.kind.t === 'artboard'; }), loose = sp.nodes.filter(function (n) { return n.kind.t !== 'artboard'; });
       var multi = M.spreads.length > 1;
       boards.slice().reverse().forEach(function (ab) {
-        if (!wanted('ab:' + si + ':' + sp.nodes.indexOf(ab))) return;
-        var r = ab.kind.rect, comp = newComp(ab.name || ('Artboard ' + (stats.comps + 1)), r[2] - r[0], r[3] - r[1]);
+        var abKey = 'ab:' + si + ':' + sp.nodes.indexOf(ab);
+        if (!wanted(abKey)) return;
+        /* an artboard the shape of the project but drawn bigger or smaller (16000 x 9000 for 1920 x 1080) comes in at the project's size */
+        var fit = (opts.fit && opts.fit[abKey]) || 1, scale0 = opts.scale;
+        opts.scale = (scale0 || 1) * fit;
+        var r = ab.kind.rect, comp = newComp(ab.name || ('Artboard ' + (stats.comps + 1)), (r[2] - r[0]) * fit, (r[3] - r[1]) * fit);
         var ctx = { parent: '', ox: r[0], oy: r[1], opMul: 1, hidden: false, matte: '' };
         emit(comp, ab.children, ctx);
         if (ab.kind.background.length) {
@@ -446,6 +459,8 @@ AFI.convert = async function (u8, name, opts) {
             kind: { t: 'shape', path: ab.kind.path, local: ab.kind.path, m: AF.I, evenOdd: false, prim: { kind: 'rect', r: 0 }, box: r, fills: ab.kind.background, strokes: [] } };
           one(comp, bgNode, ctx);
         }
+        opts.scale = scale0;
+        if (fit !== 1) { AFI.scaleComp(comp, fit); stats.scaled = (stats.scaled || 0) + 1; comp.note += ' Scaled from ' + Math.round(r[2] - r[0]) + ' x ' + Math.round(r[3] - r[1]) + ' to ' + comp.w + ' x ' + comp.h + '.'; }
       });
       if ((loose.length || !boards.length) && wanted('loose:' + si)) {
         var b = sp.bounds, label = boards.length ? name + ' (outside the artboards)' : (multi ? name + ' - page ' + (si + 1) : name);
@@ -458,6 +473,7 @@ AFI.convert = async function (u8, name, opts) {
   }
   if (M && !p.comps.some(function (c) { return c.layers.length; })) note(opts.only ? 'The chosen artboards have no visible artwork.' : 'This document has no visible artwork to import.');
   if (M && !p.comps.length) throw new Error('Nothing was chosen to import.');
+  if (stats.scaled) note(stats.scaled + ' artboard' + (stats.scaled === 1 ? ' was' : 's were') + ' scaled to the project size; the pictures in ' + (stats.scaled === 1 ? 'it were' : 'them were') + ' drawn at that size.');
   if (!M) {
     /* the document could not be read: use the picture Affinity stores of itself */
     if (!thumb) throw new Error(failure || 'Nothing in this Affinity file could be imported.');
@@ -472,7 +488,7 @@ AFI.convert = async function (u8, name, opts) {
   p.comps.forEach(function (c) { c.layers.forEach(function (L) { delete L.__node; }); });
   p.rootComp = p.comps[0].id;
   var fl = Object.keys(stats.fonts).filter(function (f) { return !/^(Arial|Segoe UI|Verdana|Tahoma|Georgia|Times New Roman|Courier New|Impact)$/i.test(f); });
-  if (fl.length) notes.unshift('Fonts used: ' + fl.join(', ') + '. Add the font files under Assets > Fonts (then they travel inside the template), or install them on the CasparCG PC.');
+  if (fl.length && opts.fontNote !== false) notes.unshift('Fonts used: ' + fl.join(', ') + '. Add the font files under Assets > Fonts (then they travel inside the template), or install them on the CasparCG PC.');
   if (stats.texts) notes.push('Text layers became editable text: check their size and position against Affinity (a text box was made around each one).');
   function pl(n, w) { return n + ' ' + w + (n === 1 ? '' : 's'); }
   var summary = pl(stats.comps, 'composition') + ', ' + pl(stats.layers, 'layer') + ' (' + pl(stats.texts, 'editable text') + ', ' + pl(stats.shapes, 'shape') + ', ' + pl(stats.pictures, 'picture') + '), ' + pl(stats.groups, 'group') + (stats.mattes ? ', ' + pl(stats.mattes, 'clipped layer') : '') + '.';
@@ -542,11 +558,12 @@ AFI.choose = function (name, scan) {
       go.disabled = !n; go.textContent = n ? 'Import ' + n + ' composition' + (n === 1 ? '' : 's') : 'Import';
     }
     scan.items.forEach(function (it) {
-      var match = it.w === W && it.h === H, empty = !it.layers;
+      var exact = it.w === W && it.h === H, same = !exact && it.board && Math.abs(it.w / it.h - W / H) < 0.005 * (W / H), match = exact || same, empty = !it.layers;
       var cb = h('input', { type: 'checkbox', checked: match });
       cb.addEventListener('change', refresh);
       var tags = [];
-      if (match) tags.push(h('span', { class: 'af-tag ok', text: 'project size' }));
+      if (exact) tags.push(h('span', { class: 'af-tag ok', text: 'project size' }));
+      if (same) tags.push(h('span', { class: 'af-tag ok', text: 'scaled to ' + W + ' × ' + H, title: 'The same shape as the project, so it comes in at ' + W + ' × ' + H + ' (everything scaled ' + Math.round(W / it.w * 1000) / 10 + '%)' }));
       if (empty) tags.push(h('span', { class: 'af-tag', text: 'empty' }));
       if (!it.board) tags.push(h('span', { class: 'af-tag', text: 'not an artboard' }));
       list.appendChild(h('label', { class: 'af-row' + (match ? ' match' : '') }, [cb,
@@ -554,18 +571,19 @@ AFI.choose = function (name, scan) {
         h('span', { class: 'af-size', text: it.w + ' × ' + it.h }),
         h('span', { class: 'hint', text: empty ? 'no layers' : it.layers + ' layer' + (it.layers === 1 ? '' : 's') + (it.texts ? ', ' + it.texts + ' text' : '') })
       ].concat(tags)));
-      rows.push({ it: it, cb: cb, match: match });
+      rows.push({ it: it, cb: cb, match: match, same: same });
     });
     function pick(f) { rows.forEach(function (r) { r.cb.checked = f(r); }); refresh(); }
     var go = h('button', { class: 'primary', onclick: function () {
-      var only = {}; rows.forEach(function (r) { if (r.cb.checked) only[r.it.key] = true; });
-      done({ only: only, mode: dest.value });
+      var only = {}, fit = {}; rows.forEach(function (r) { if (r.cb.checked) { only[r.it.key] = true; if (r.same && scaleCb.checked) fit[r.it.key] = W / r.it.w; } });
+      done({ only: only, fit: fit, mode: dest.value, fonts: fontCb.checked });
     } });
-    var nMatch = rows.filter(function (r) { return r.match; }).length;
+    var nMatch = rows.filter(function (r) { return r.match; }).length, nSame = rows.filter(function (r) { return r.same; }).length;
+    var scaleCb = h('input', { type: 'checkbox', checked: true }), fontCb = h('input', { type: 'checkbox', checked: true });
     var thumb = scan.thumb ? h('img', { class: 'af-thumb', src: URL.createObjectURL(new Blob([scan.thumb], { type: 'image/png' })), alt: 'Affinity preview' }) : null;
     var bg = h('div', { class: 'modal-bg' }, h('div', { class: 'modal wide af-choose' }, [
       h('div', { class: 'modal-title', text: 'Import from Affinity: ' + name }),
-      h('p', { class: 'hint', text: 'Each artboard you tick becomes its own composition. Artboards the size of this project (' + W + ' × ' + H + ') are ticked' + (nMatch ? '' : ', but none of them is that size') + '; tick any others you want, they keep their own size.' }),
+      h('p', { class: 'hint', text: 'Each artboard you tick becomes its own composition. Artboards the size of this project (' + W + ' × ' + H + '), or the same shape at another size, are ticked' + (nMatch ? '' : ', but none of them is') + '; tick any others you want, they keep their own size.' }),
       h('div', { class: 'af-body' }, [list, thumb]),
       h('div', { class: 'pbar' }, [
         pbtn('Project size only', function () { pick(function (r) { return r.match; }); }, 'Tick the artboards that are ' + W + ' × ' + H),
@@ -573,6 +591,8 @@ AFI.choose = function (name, scan) {
         pbtn('None', function () { pick(function () { return false; }); }),
         h('span', { class: 'grow' }), count
       ]),
+      nSame ? h('label', { class: 'chk' }, [scaleCb, h('span', { text: ' Scale artboards that are the shape of the project to ' + W + ' × ' + H + ' (otherwise they keep their own size)' })]) : null,
+      h('label', { class: 'chk' }, [fontCb, h('span', { text: ' Add the fonts the file uses to the project (from this computer' + (N ? '' : '') + ', or Google Fonts when they are not installed)' })]),
       h('div', { class: 'f' }, [h('label', { text: 'Where to' }), dest]),
       h('div', { class: 'modal-btns' }, [h('button', { text: 'Cancel', onclick: function () { done(null); } }), go])
     ]));
@@ -609,7 +629,11 @@ AFI.open = function (bytes, path, opts) {
       if (!pick) { UI.status('Affinity import cancelled.'); return null; }
       if (pick.mode === 'new' && !AFI.pristine() && !IO.confirmLose()) return null;
       UI.status('Importing from Affinity...', true);
-      return AFI.convert(bytes, name, { scan: scan, only: pick.only }).then(function (r) {
+      return AFI.convert(bytes, name, { scan: scan, only: pick.only, fit: pick.fit, fontNote: pick.fonts === false }).then(function (r) {
+        if (pick.fonts === false) return r;
+        UI.status('Adding the fonts the file uses...', true);
+        return IO.addFonts(r.project, pick.mode === 'add' ? App.project : null).then(function (fr) { r.report.notes = fr.notes.concat(r.report.notes); return r; });
+      }).then(function (r) {
         if (pick.mode === 'add') {
           var made = AFI.merge(r.project);
           r.report.summary = 'Added ' + made.map(function (c) { return '"' + c.name + '"'; }).join(', ') + ' to the project: ' + r.report.summary;

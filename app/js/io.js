@@ -85,6 +85,91 @@ IO.explain = function (title, text) {
   var bg = h('div', { class: 'modal-bg' }, h('div', { class: 'modal' }, [h('div', { class: 'modal-title', text: title }), h('p', { text: text }), h('div', { class: 'modal-btns' }, [h('button', { class: 'primary', text: 'OK', onclick: close })])]));
   host.appendChild(bg); bg.querySelector('button').focus();
 };
+/* ---------- the fonts a project's text uses, added as font assets so they show here and travel inside the templates ----------
+   First the fonts installed on this computer (Windows' Fonts folder and the fonts installed for your user, macOS and Linux
+   font folders), then Google Fonts for the ones that are not installed. existing: a project whose fonts already count. */
+IO.fontsUsed = function (project) {
+  var want = {}, out = [];
+  project.comps.forEach(function (c) { c.layers.forEach(function (L) {
+    function add(fam, w, it) { if (!fam) return; var k = fam.toLowerCase() + '|' + (+w || 400) + '|' + (it ? 1 : 0); if (!want[k]) { want[k] = 1; out.push({ family: fam, weight: +w || 400, italic: !!it }); } }
+    if (L.type === 'text' || L.type === 'table' || L.type === 'chart' || L.type === 'crawl') add(L.font, L.weight, L.italic);
+    ((L.styles && L.styles.segs) || []).forEach(function (sg) { if (sg && (sg.font || sg.weight || sg.italic)) add(sg.font || L.font, sg.weight || L.weight, sg.italic === '' ? L.italic : sg.italic); });
+  }); });
+  return out;
+};
+IO.GENERIC_FONTS = /^(arial|helvetica|segoe ui|verdana|tahoma|georgia|times new roman|courier new|impact|system-ui|sans-serif|serif|monospace)$/i;
+IO.weightName = function (w, it) { var n = { 100: 'Thin', 200: 'ExtraLight', 300: 'Light', 400: 'Regular', 500: 'Medium', 600: 'SemiBold', 700: 'Bold', 800: 'ExtraBold', 900: 'Black' }[Math.round((+w || 400) / 100) * 100] || String(w); return it ? (n === 'Regular' ? 'Italic' : n + ' Italic') : n; };
+/* Google Fonts: the Latin files of one family, for the weights asked for */
+IO.googleFont = async function (family, list) {
+  var pairs = list.map(function (x) { return (x.italic ? 1 : 0) + ',' + x.weight; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).sort();
+  var url = 'https://fonts.googleapis.com/css2?family=' + encodeURIComponent(family).replace(/%20/g, '+') + ':ital,wght@' + pairs.join(';') + '&display=swap';
+  var r = await fetch(url);
+  if (!r.ok) return [];
+  var css = await r.text(), out = [], re = /\/\*\s*([\w-]+)\s*\*\/\s*@font-face\s*\{([^}]*)\}/g, m;
+  while ((m = re.exec(css))) {
+    if (m[1] !== 'latin') continue;
+    var body = m[2], st = /font-style:\s*(\w+)/.exec(body), wt = /font-weight:\s*(\d+)/.exec(body), src = /url\(([^)]+)\)/.exec(body);
+    if (!src) continue;
+    var fr = await fetch(src[1].replace(/['"]/g, ''));
+    if (!fr.ok) continue;
+    var buf = new Uint8Array(await fr.arrayBuffer());
+    out.push({ family: family, weight: wt ? +wt[1] : 400, italic: !!(st && st[1] === 'italic'), src: 'data:font/woff2;base64,' + AFI.b64(buf), file: family + ' ' + IO.weightName(wt ? +wt[1] : 400, st && st[1] === 'italic') + '.woff2' });
+  }
+  return out;
+};
+IO.addFonts = async function (project, existing) {
+  var notes = [], have = {}, need = [], fromPc = [], fromWeb = [], missing = {}, restricted = [];
+  function key(f, w, it) { return String(f).toLowerCase() + '|' + Math.round((+w || 400) / 100) + '|' + (it ? 1 : 0); }
+  [project, existing].forEach(function (p) { if (!p) return; Object.keys(p.assets || {}).forEach(function (k) { var a = p.assets[k]; if (a.type === 'font') have[key(a.family, a.weight || 400, a.italic)] = 1; }); });
+  IO.fontsUsed(project).forEach(function (f) { if (!IO.GENERIC_FONTS.test(f.family) && !have[key(f.family, f.weight, f.italic)]) need.push(f); });
+  if (!need.length) return { notes: notes, added: 0 };
+  function addAsset(fam, w, it, src, file) {
+    var k = key(fam, w, it); if (have[k]) return false; have[k] = 1;
+    var id = 'af' + Math.random().toString(36).slice(2, 9);
+    project.assets[id] = { id: id, type: 'font', name: file || (fam + ' ' + IO.weightName(w, it)), family: fam, weight: +w || 400, italic: !!it, src: src };
+    return true;
+  }
+  /* 1. this computer */
+  var left = need.slice();
+  if (N && N.fontFaces) {
+    try {
+      var got = await N.fontFaces(need, { fresh: true });
+      left = [];
+      got.forEach(function (g, i) {
+        var w = need[i];
+        if (g.restricted) { restricted.push(w.family + ' ' + IO.weightName(w.weight, w.italic)); return; }
+        if (g.missing || !g.src) { left.push(w); return; }
+        /* the installed file is a different weight or style than asked for (only Bold installed, Italic wanted): try Google for the right one */
+        if (Math.round(g.faceWeight / 100) !== Math.round(w.weight / 100) || !!g.faceItalic !== !!w.italic) left.push(w);
+        if (addAsset(w.family, g.faceWeight, g.faceItalic, g.src, g.file)) fromPc.push(w.family + ' ' + IO.weightName(g.faceWeight, g.faceItalic));
+      });
+    } catch (e) { left = need.slice(); }
+  }
+  /* 2. Google Fonts */
+  var byFam = {};
+  left.forEach(function (w) { if (!have[key(w.family, w.weight, w.italic)]) (byFam[w.family] = byFam[w.family] || []).push(w); });
+  for (var fam in byFam) {
+    var list = [];
+    try { list = await IO.googleFont(fam, byFam[fam]); } catch (e) { list = []; }
+    list.forEach(function (g) { if (addAsset(fam, g.weight, g.italic, g.src, g.file)) fromWeb.push(fam + ' ' + IO.weightName(g.weight, g.italic)); });
+    byFam[fam].forEach(function (w) { if (!have[key(w.family, w.weight, w.italic)]) missing[w.family + ' ' + IO.weightName(w.weight, w.italic)] = 1; });
+  }
+  if (fromPc.length) notes.push('Fonts added from this computer: ' + fromPc.join(', ') + '. They are in Assets > Fonts and travel inside the templates.');
+  if (fromWeb.length) notes.push('Fonts added from Google Fonts (not installed on this computer): ' + fromWeb.join(', ') + '.');
+  if (restricted.length) notes.push('These installed fonts may not be embedded (their licence forbids it), so they were not added: ' + restricted.join(', ') + '. Install them on the CasparCG PC.');
+  var miss = Object.keys(missing);
+  if (miss.length) notes.unshift('These fonts were not found on this computer or on Google Fonts: ' + miss.join(', ') + '. Install them (or add the font files under Assets > Fonts), otherwise another font is used.');
+  return { notes: notes, added: fromPc.length + fromWeb.length, missing: miss };
+};
+/* Assets > Fonts > "Add the fonts this project uses" */
+IO.addProjectFonts = function () {
+  UI.status('Looking for the fonts this project uses...', true);
+  return IO.addFonts(App.project, null).then(function (r) {
+    if (r.added) { UI.installFonts(); App.commit(); App.emit('project'); }
+    UI.status(r.notes.length ? r.notes.join(' ') : 'Every font this project uses is already in Assets > Fonts.', true);
+    return r;
+  }).catch(function (e) { UI.status('Could not add the fonts: ' + e.message, true); });
+};
 IO.importAffinity = function () {
   /* no "lose changes?" question here: the import window can add the artboards to this project */
   UI.pickFiles('.af,.afphoto,.afdesign,.afpub,.aftemplate').then(function (fs) {
