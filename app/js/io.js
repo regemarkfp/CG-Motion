@@ -380,6 +380,8 @@ IO.exportProject = function (compId) {
   out.actions = (p.actions || []).filter(function (a) { return (!a.target || a.target === 'main') ? (!a.comp || a.comp === compId) : !!ids[a.target]; });
   delete out.imported;
   delete out.exportFolder; delete out.caspar;
+  /* the free version (once plans are switched on) marks what it exports */
+  if (window.License && License.watermark()) out.watermark = 'Made with CG Motion · free version'; else delete out.watermark;
   return out;
 };
 
@@ -665,7 +667,7 @@ Main.cmds = {
   snapT: function () { App.ui.snap = App.ui.snap === false; $('#snap').checked = App.ui.snap; },
   resetLayout: function () { Dock.reset(); },
   'new': IO.newProject, projects: function () { IO.showStart(); }, open: IO.open, save: function () { IO.save(false); }, saveas: function () { IO.save(true); }, 'export': function () { IO.exportTemplate(); }, exportOnly: function () { IO.exportTemplate(true); },
-  undo: App.undo, redo: App.redo, dup: App.duplicate, dupComp: function () { Panels.duplicateComp(App.compId); }, vercel: function () { Vercel.open(); }, about: function () { Update.about(); }, checkUpdates: function () { Update.check(true); }, updAutoT: function () { Update.setAuto(!Update.auto()); UI.status(Update.auto() ? 'CG Motion checks for updates when it starts.' : 'Checking for updates at start-up is off. Use About > Check for updates.'); }, precomp: App.precompose, del: Main.del,
+  undo: App.undo, redo: App.redo, dup: App.duplicate, dupComp: function () { Panels.duplicateComp(App.compId); }, vercel: function () { Vercel.open(); }, about: function () { Update.about(); }, licence: function () { License.open(); }, checkUpdates: function () { Update.check(true); }, updAutoT: function () { Update.setAuto(!Update.auto()); UI.status(Update.auto() ? 'CG Motion checks for updates when it starts.' : 'Checking for updates at start-up is off. Use About > Check for updates.'); }, precomp: App.precompose, del: Main.del,
   'null': function () { App.addLayer('null'); },
   table: function () { App.addLayer('table'); }, chart: function () { App.addLayer('chart'); }, crawl: function () { App.addLayer('crawl'); },
   repeat: function () {
@@ -791,6 +793,8 @@ Main.init = function () {
   if (N && N.booted) N.booted();
   /* look for a newer version on GitHub a few seconds after start-up (About > Check for updates when CG Motion starts) */
   if (N && !window.__test && Update.auto()) setTimeout(function () { Update.check(false); }, 4000);
+  if (!window.__test) License.init(); else License.load();
+  var lb = document.getElementById('licBadge'); if (lb) lb.addEventListener('click', function () { License.open(); });
   Web.start();
 };
 window.addEventListener('DOMContentLoaded', Main.init);
