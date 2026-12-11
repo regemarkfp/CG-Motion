@@ -27,12 +27,45 @@ Update.latest = function () {
 /* the installer that suits this computer, or null (then the release page is opened) */
 Update.assetFor = function (rel) {
   var pf = (N && N.platform) || (/Win/.test(navigator.platform) ? 'win32' : /Mac/.test(navigator.platform) ? 'darwin' : 'linux');
-  var arch = (N && N.arch) || '', list = rel.assets || [], pick = null;
+  var arch = (N && N.arch) || '', list = rel.assets || [], pick = null, kind = Update.kind || '';
   function find(re) { for (var i = 0; i < list.length; i++) if (re.test(list[i].name)) return list[i]; return null; }
-  if (pf === 'win32') pick = find(/Setup.*\.exe$/i);
+  if (pf === 'win32') pick = kind === 'portable' ? (find(/Portable\.exe$/i) || find(/Setup.*\.exe$/i)) : find(/Setup.*\.exe$/i);
   else if (pf === 'darwin') pick = find(arch === 'arm64' ? /arm64\.dmg$/i : /x64\.dmg$/i) || find(/\.dmg$/i);
-  else pick = find(/\.deb$/i) || find(/\.AppImage$/i);
+  else pick = kind === 'appimage' ? (find(/\.AppImage$/i) || find(/\.deb$/i)) : (find(/\.deb$/i) || find(/\.AppImage$/i));
   return pick;
+};
+/* how this copy was installed (nsis, portable, appimage, deb, dmg), so the right download is picked and installed */
+Update.kind = '';
+Update.loadKind = function () {
+  if (!N || !N.updateKind) return Promise.resolve('');
+  return N.updateKind().then(function (k) { Update.kind = k && k.packaged ? k.kind : ''; return Update.kind; }).catch(function () { return ''; });
+};
+/* can this copy download and install the update itself? (the desktop app, when it was installed rather than run from the folder) */
+Update.canInstall = function () { return !!(N && N.downloadUpdate && Update.kind); };
+/* downloads the update with a progress bar in the card, then installs it and restarts */
+Update.install = function (u, asset, box) {
+  if (App.dirty && !confirm('You have unsaved changes. Save them first, or continue and lose them?\n\nOK continues with the update, Cancel lets you save first.')) return;
+  var body = box.querySelector('.upd-t-btns'), bar = h('div', { class: 'upd-bar' }, [h('div', { class: 'upd-fill' })]), txt = h('div', { class: 'hint', text: 'Downloading ' + asset.name + '...' });
+  body.innerHTML = ''; body.appendChild(bar); box.appendChild(txt);
+  var fill = bar.firstChild;
+  N.onUpdateProgress(function (p) {
+    var f = p.total ? p.got / p.total : 0;
+    fill.style.width = Math.round(f * 100) + '%';
+    txt.textContent = 'Downloading ' + asset.name + ': ' + (p.got / 1048576).toFixed(1) + (p.total ? ' of ' + (p.total / 1048576).toFixed(1) : '') + ' MB';
+  });
+  N.downloadUpdate({ url: asset.url, name: asset.name, size: asset.size }).then(function (r) {
+    if (!r || r.error) { txt.textContent = 'The download failed: ' + ((r && r.error) || 'no answer') + '.'; body.innerHTML = ''; body.appendChild(h('button', { text: 'Download in the browser', onclick: function () { Update.open(asset.url); } })); return; }
+    txt.textContent = 'Downloaded. ' + ({ nsis: 'CG Motion closes, installs the update and starts again.', portable: 'CG Motion closes and the new portable copy starts.', appimage: 'CG Motion closes, replaces itself and starts again.', deb: 'Your password is asked for to install the package, then CG Motion starts again.', dmg: 'The disk image opens: drag CG Motion to Applications.' }[Update.kind] || '');
+    body.innerHTML = '';
+    body.appendChild(h('button', { class: 'primary', text: Update.kind === 'dmg' ? 'Open' : 'Restart and update', onclick: function () {
+      txt.textContent = 'Starting the installer...';
+      N.installUpdate().then(function (s) {
+        if (!s || s.error) { txt.textContent = 'Could not install: ' + ((s && s.error) || 'no answer') + '.'; return; }
+        if (s.note) txt.textContent = s.note;
+      });
+    } }));
+    body.appendChild(h('button', { text: 'Later', onclick: function () { if (box.parentNode) box.parentNode.removeChild(box); } }));
+  });
 };
 Update.open = function (url) {
   if (N && N.openExternal) return N.openExternal(url);
@@ -41,7 +74,8 @@ Update.open = function (url) {
 };
 /* check: manual = from the menu (always says what it found); otherwise quietly at start-up */
 Update.check = function (manual) {
-  return Promise.all([Update.version(), Update.latest()]).then(function (r) {
+  if (manual) UI.status('Checking for updates...');
+  return Promise.all([Update.version(), Update.latest(), Update.loadKind()]).then(function (r) {
     var cur = r[0], rel = r[1];
     if (rel && !rel.error && !rel.tag) rel = { error: 'GitHub sent no version' };
     if (!rel || rel.error) {
@@ -66,8 +100,9 @@ Update.notify = function (u, manual) {
   var asset = Update.assetFor(u.rel);
   var box = h('div', { id: 'upd-toast', class: 'upd-toast' }, [
     h('div', { class: 'upd-t-title', text: 'CG Motion ' + u.latest + ' is available' }),
-    h('div', { class: 'hint', text: 'You have version ' + u.current + '. ' + (asset ? 'The download is ' + asset.name + '.' : 'Pick the download for this computer on the release page.') }),
+    h('div', { class: 'hint', text: 'You have version ' + u.current + '. ' + (asset ? (Update.canInstall() ? 'Update now downloads ' + asset.name + ' (' + Math.round((asset.size || 0) / 1048576) + ' MB) and installs it.' : 'The download is ' + asset.name + '.') : 'Pick the download for this computer on the release page.') }),
     h('div', { class: 'upd-t-btns' }, [
+      asset && Update.canInstall() ? h('button', { class: 'primary', text: 'Update now', title: 'Download ' + asset.name + ' and install it', onclick: function () { Update.install(u, asset, box); } }) :
       h('button', { class: 'primary', text: 'Download', title: asset ? asset.name : 'Open the release page', onclick: function () { Update.open(asset ? asset.url : u.rel.url); close(); UI.status(asset ? 'Downloading ' + asset.name + ' in your browser. Close CG Motion before installing it.' : 'Opened the release page.', true); } }),
       h('button', { text: "What's new", onclick: function () { Update.open(u.rel.url); } }),
       h('button', { text: 'Later', onclick: close }),
