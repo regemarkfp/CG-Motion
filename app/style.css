@@ -367,3 +367,10 @@ body.tool-hand #stage-wrap{cursor:grab}body.tool-hand #stage-wrap.panning,#stage
 .af-size{font-variant-numeric:tabular-nums;color:#ccc}
 .af-tag{font-size:11px;padding:1px 6px;border-radius:3px;background:#3a3a3a;color:#bbb;white-space:nowrap}.af-tag.ok{background:#0c3a22;color:#00ff83}
 .af-thumb{width:180px;max-height:46vh;object-fit:contain;background:#fff;border-radius:4px;flex:none}
+
+/* licence: badge in the menu bar, Help > Licence... */
+.lic-badge{margin-left:10px;font-size:10px;font-weight:800;letter-spacing:1px;padding:2px 8px;border-radius:9px;cursor:pointer;background:#333;color:#bbb;align-self:center}
+.lic-badge.pro{background:#e2b64a;color:#111}.lic-badge.free{background:#5a2a2a;color:#fff}.lic-badge.beta{background:#24456b;color:#fff}
+.modal.lic{width:520px;max-width:92vw;gap:8px}
+.lic-info{display:flex;flex-direction:column;gap:4px;margin-bottom:6px}.lic-now{font-weight:700;font-size:15px}.hint.warn{color:#ff8a80}
+.modal.lic .modal-btns{flex-wrap:wrap}

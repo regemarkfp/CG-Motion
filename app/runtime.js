@@ -286,6 +286,13 @@
     el.style.cssText = 'position:relative;overflow:hidden;width:' + comp.w + 'px;height:' + comp.h + 'px;';
     this.rootEl = el;
     this.tree = this.buildComp(comp, el, 0, null);
+    if (this.project.watermark) {
+      var wm = document.createElement('div');
+      wm.textContent = String(this.project.watermark).slice(0, 80);
+      var fs = Math.max(14, Math.round(comp.h / 45));
+      wm.style.cssText = 'position:absolute;right:' + fs + 'px;bottom:' + fs + 'px;z-index:2147483647;pointer-events:none;font:600 ' + fs + 'px Arial,sans-serif;color:#fff;opacity:.55;text-shadow:0 1px 3px rgba(0,0,0,.8);letter-spacing:.5px;';
+      el.appendChild(wm);
+    }
     this.container.appendChild(el);
     this.show(this.shown);
     if (this.live) { try { this.render(); } catch (e2) {} }
