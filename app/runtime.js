@@ -174,10 +174,11 @@
     }
     return out;
   }
-  function installFonts(project, doc) {
-    doc = doc || document;
-    var st = doc.getElementById('cg-fonts');
-    if (!st) { st = doc.createElement('style'); st.id = 'cg-fonts'; doc.head.appendChild(st); }
+  /* id: the style element to use, so several graphics on one page (OGraf) keep their own fonts */
+  function installFonts(project, doc, id) {
+    doc = doc || document; id = id || 'cg-fonts';
+    var st = doc.getElementById(id);
+    if (!st) { st = doc.createElement('style'); st.id = id; doc.head.appendChild(st); }
     var cssText = fontFaceCSS(project);
     if (st.textContent !== cssText) st.textContent = cssText;
     if (doc.fonts && doc.fonts.load) {

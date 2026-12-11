@@ -211,6 +211,25 @@ Tick **Motion blur** under Effects on a layer. It is blurred along the way it tr
 
 To check an exported file in Chrome, open it and add `#preview` to the address: P = play, N = next, S = stop.
 
+### OGraf graphics (1.7.0)
+
+*File > Export as OGraf graphic...* turns the template into an [EBU OGraf](https://ograf.ebu.io) v1 graphic, so it runs in any OGraf renderer or controller, not only CasparCG. Each template gets its own folder, `OGraf/<name>/` in the project folder (in the browser version, a `<name>.ograf.zip` download):
+
+- `<name>.ograf.json` – the manifest: name, size and frame rate, the data form, steps and custom actions.
+- `<name>.mjs` – the graphic itself (a Web Component). Like the HTML template it holds everything: runtime, fonts, images, sequences and Lottie.
+- `<name>.png` – a still of the hold frame as the thumbnail (desktop app).
+
+How the template maps to OGraf:
+
+| CG Motion | OGraf |
+| --- | --- |
+| `play()` / `next()` | `playAction`: step 0 is the first stop marker, each step after that the next marker. Without markers there is one step, the end of the timeline. |
+| `stop()` | `stopAction`, with the same out as CasparCG (backwards from part-way, see STOP part-way) |
+| `update()` | `updateAction`. The fields are the data schema, with their defaults; numbers and on/off fields are typed. Table cells and texture settings are not in the form but are still accepted. |
+| Invokes | `customActions`, called by name |
+
+`skipAnimation` jumps straight to the step (or clears at once on stop). The graphic renders in real time only (`supportsNonRealTime: false`); if the renderer's resolution differs from the composition size, the graphic is scaled to fit.
+
 ## Shortcuts
 
 Space play/pause · , . step frame · J K previous/next keyframe · M stop marker · F9 easy ease · U show/hide layer properties
