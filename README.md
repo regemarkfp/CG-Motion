@@ -177,6 +177,8 @@ Tick **Motion blur** under Effects on a layer. It is blurred along the way it tr
 
 ## Small things worth knowing
 
+- **STOP part-way** (1.6.1): STOP before the last stop marker (still coming in, or holding at an earlier marker such as a large score bar that can also go mini) plays the animation backwards from where it is, instead of jumping to the last marker first. Tick *STOP before the last stop marker jumps to it* in the composition settings for the old behaviour.
+- **Line breaks in CasparCG data** (1.6.1): CasparCG passes the data to the page without escaping backslashes, so a `\n` inside a value used to arrive as a real line break and the whole update was lost. The runtime now repairs that and reads the data.
 - **Shadows** fall outside a layer's own mask and crop mask. A composition layer clips its content to its frame unless *Show outside its frame (shadows, overshoot)* is ticked.
 - **Parenting** passes on position, rotation and scale, not skew: a skewed parent leaves its children upright.
 - **Hand tool** (H) drags the view around; with it two-finger scrolling pans and pinching zooms. *View > Trackpad scrolling* makes two-finger scrolling pan with every tool.

@@ -187,6 +187,21 @@
   }
 
   /* ---------- data ---------- */
+  /* control characters inside JSON strings (not between tokens) escaped, so the JSON parses again */
+  function escapeCtl(s) {
+    var o = '', inStr = false, esc = false, i, c, code;
+    for (i = 0; i < s.length; i++) {
+      c = s.charAt(i);
+      if (!inStr) { if (c === '"') inStr = true; o += c; continue; }
+      if (esc) { esc = false; o += c; continue; }
+      if (c === '\\') { esc = true; o += c; continue; }
+      if (c === '"') { inStr = false; o += c; continue; }
+      code = c.charCodeAt(0);
+      if (code < 32) o += c === '\n' ? '\\n' : c === '\r' ? '\\r' : c === '\t' ? '\\t' : '\\u' + ('000' + code.toString(16)).slice(-4);
+      else o += c;
+    }
+    return o;
+  }
   function parseData(d) {
     var out = {}, k;
     if (d == null) return out;
@@ -203,7 +218,11 @@
         } catch (e) {}
         return out;
       }
-      try { d = JSON.parse(s); } catch (e2) { return out; }
+      try { d = JSON.parse(s); } catch (e2) {
+        /* CasparCG hands the data to the page as a JavaScript string without escaping backslashes, so a "\n" inside a
+           value arrives as a real line break and the JSON no longer parses. Escape control characters inside strings and try again. */
+        try { d = JSON.parse(escapeCtl(s)); } catch (e3) { return out; }
+      }
     }
     if (typeof d === 'object') {
       for (k in d) {
@@ -2537,6 +2556,17 @@
     }
     if (!ms.length) { this.show(false); if (this.opts.onHide) this.opts.onHide(); return; }
     var last = ms[ms.length - 1];
+    /* STOP before the last stop marker (still coming in, or held at an earlier marker): play backwards from where it is,
+       instead of jumping to the last marker first (that flashed the whole graphic, or the other state, before the out).
+       The composition option "STOP jumps to the out" keeps the old behaviour. */
+    if (this.main.time < last - 0.0001 && !this.rootComp.stopJumps) {
+      this.ending = true;
+      this.go(this.main, null, 0);
+      this.main.free = 'all';
+      if (!this.main.playing) { this.main.playing = true; this.main.dir = -1; }
+      this.startLoop();
+      return;
+    }
     this.ending = true;
     this.go(this.main, this.main.time < last ? last : null, this.rootComp.duration);
     this.main.free = 'all';
