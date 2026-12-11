@@ -344,6 +344,7 @@ body.tool-hand #stage-wrap{cursor:grab}body.tool-hand #stage-wrap.panning,#stage
 .upd-toast{position:fixed;right:16px;bottom:34px;z-index:120;width:360px;background:#2e2e2e;border:1px solid #000;border-left:4px solid #00ff83;border-radius:6px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;box-shadow:0 10px 30px rgba(0,0,0,.5)}
 .upd-t-title{font-weight:700;font-size:14px}
 .upd-t-btns{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+.upd-bar{height:8px;border-radius:4px;background:#1a1a1a;overflow:hidden;width:100%}.upd-fill{height:100%;width:0;background:#00ff83;transition:width .15s}
 .modal.about{align-items:center;text-align:center;width:470px;max-width:92vw}
 .modal.about .modal-btns{flex-wrap:wrap;justify-content:center}
 .about-logo{width:170px;margin:6px 0}
