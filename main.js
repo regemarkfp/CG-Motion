@@ -429,6 +429,7 @@ ipcMain.handle('snapshot', async (e, o) => {
   try {
     await bw.loadFile(f);
     await bw.webContents.executeJavaScript('new Promise(function(r){(document.fonts&&document.fonts.ready||Promise.resolve()).then(function(){setTimeout(r,250)})})');
+    if (o.data && Object.keys(o.data).length) await bw.webContents.executeJavaScript('try{update(' + JSON.stringify(JSON.stringify(o.data)) + ')}catch(e){}');
     await bw.webContents.executeJavaScript('try{gotoFrame(' + (Math.round(o.frame) || 0) + ')}catch(e){}');
     await new Promise((r) => setTimeout(r, 400));
     let img = await bw.webContents.capturePage({ x: 0, y: 0, width: w, height: h });
@@ -480,6 +481,117 @@ ipcMain.handle('amcp', (e, o) => new Promise((resolve, reject) => {
     timer = setTimeout(() => finish(), 1500);
   });
 }));
+
+/* ---------- MCP server: AI assistants (Claude Desktop, Claude Code ...) build graphics in the open project ----------
+   Help > AI assistant (MCP) switches it on. It listens on 127.0.0.1 only and wants the key from mcp.json
+   (Authorization: Bearer <key>); browser pages (any request with an Origin header) are refused.
+   Streamable HTTP at http://127.0.0.1:<port>/mcp, plain JSON answers. Claude Desktop starts mcp-bridge.js (stdio),
+   which passes the calls on. The tool calls run in the editor (app/js/mcp.js). */
+const http = require('http');
+const crypto = require('crypto');
+const MCP_TOOLS = require('./mcp-tools.js');
+const MCP_FILE = path.join(app.getPath('userData'), 'mcp.json');
+const MCP_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
+const mcp = { on: false, port: 7468, token: '' };
+let mcpServer = null, mcpState = 'off', mcpSeq = 0;
+const mcpCalls = new Map();
+function mcpSave() { try { fs.mkdirSync(path.dirname(MCP_FILE), { recursive: true }); fs.writeFileSync(MCP_FILE, JSON.stringify(mcp, null, 1)); } catch (e) { log('mcp settings not saved', e.message); } }
+function mcpLoad() {
+  try { const o = JSON.parse(fs.readFileSync(MCP_FILE, 'utf8')); mcp.on = !!o.on; if (+o.port > 1023 && +o.port < 65536) mcp.port = +o.port; if (/^[a-f0-9]{32,}$/.test(o.token || '')) mcp.token = o.token; } catch (e) {}
+  if (!mcp.token) { mcp.token = crypto.randomBytes(24).toString('hex'); mcpSave(); }
+}
+function mcpBridgePath() { return app.isPackaged ? path.join(process.resourcesPath, 'app.asar.unpacked', 'mcp-bridge.js') : path.join(__dirname, 'mcp-bridge.js'); }
+function mcpInfo() {
+  const url = 'http://127.0.0.1:' + mcp.port + '/mcp';
+  return {
+    on: mcp.on, port: mcp.port, token: mcp.token, state: mcpState, url,
+    desktop: { command: process.execPath, args: [mcpBridgePath(), MCP_FILE], env: { ELECTRON_RUN_AS_NODE: '1' } },
+    code: 'claude mcp add --transport http cg-motion ' + url + ' --header "Authorization: Bearer ' + mcp.token + '"'
+  };
+}
+/* a tool call goes to the editor and comes back through ipc */
+function mcpEditor(name, args) {
+  return new Promise((resolve, reject) => {
+    if (!win || win.isDestroyed() || win.webContents.isLoading()) return reject(new Error('The CG Motion editor is not ready yet.'));
+    const id = ++mcpSeq;
+    const timer = setTimeout(() => { mcpCalls.delete(id); reject(new Error('CG Motion did not answer in time (a dialog may be open).')); }, 120000);
+    mcpCalls.set(id, { resolve: (r) => { clearTimeout(timer); resolve(r); }, reject: (e) => { clearTimeout(timer); reject(e); } });
+    win.webContents.send('mcpCall', { id, name, args });
+  });
+}
+ipcMain.on('mcpResult', (e, id, r) => {
+  const c = mcpCalls.get(id); if (!c) return;
+  mcpCalls.delete(id);
+  if (r && r.error) c.reject(new Error(r.error)); else c.resolve(r && r.result);
+});
+async function mcpHandle(m) {
+  if (!m || typeof m !== 'object' || m.jsonrpc !== '2.0') return { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid request' } };
+  const note = m.id === undefined || m.id === null;
+  const ok = (result) => (note ? null : { jsonrpc: '2.0', id: m.id, result });
+  const fail = (code, message) => (note ? null : { jsonrpc: '2.0', id: m.id, error: { code, message } });
+  const p = m.params || {};
+  try {
+    switch (m.method) {
+      case 'initialize':
+        return ok({ protocolVersion: MCP_VERSIONS.includes(p.protocolVersion) ? p.protocolVersion : MCP_VERSIONS[0], capabilities: { tools: { listChanged: false } },
+          serverInfo: { name: 'cg-motion', title: 'CG Motion', version: app.getVersion() }, instructions: MCP_TOOLS.INSTRUCTIONS });
+      case 'ping': return ok({});
+      case 'tools/list': return ok({ tools: MCP_TOOLS.TOOLS });
+      case 'tools/call': {
+        if (!p.name || !MCP_TOOLS.TOOLS.some((t) => t.name === p.name)) return fail(-32602, 'Unknown tool: ' + p.name);
+        if (p.name === 'describe_format') return ok({ content: [{ type: 'text', text: MCP_TOOLS.FORMAT }] });
+        log('mcp tool', p.name);
+        try { return ok(await mcpEditor(p.name, p.arguments || {})); } catch (e) { return ok({ content: [{ type: 'text', text: e.message }], isError: true }); }
+      }
+      default:
+        if (/^notifications\//.test(m.method || '')) return null;
+        return fail(-32601, 'Method not found: ' + m.method);
+    }
+  } catch (e) { return fail(-32603, e.message); }
+}
+function mcpKeyOk(h) {
+  const got = Buffer.from(String(h || '').replace(/^Bearer\s+/i, '')), want = Buffer.from(mcp.token);
+  return got.length === want.length && crypto.timingSafeEqual(got, want);
+}
+function mcpStop() { if (mcpServer) { try { mcpServer.close(); } catch (e) {} mcpServer = null; } mcpState = 'off'; }
+function mcpStart() {
+  mcpStop();
+  if (!mcp.on) return Promise.resolve();
+  return new Promise((done) => {
+    const srv = http.createServer((req, res) => {
+      const send = (code, body) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(body == null ? '' : JSON.stringify(body)); };
+      if (req.headers.origin) return send(403, { error: 'Web pages cannot use the CG Motion MCP server.' });
+      if (req.url.split('?')[0] !== '/mcp') return send(404, { error: 'Not found. Use /mcp' });
+      if (!mcpKeyOk(req.headers.authorization)) return send(401, { error: 'Wrong or missing key (Help > AI assistant (MCP) in CG Motion)' });
+      if (req.method !== 'POST') { res.writeHead(405, { Allow: 'POST' }); return res.end(); }
+      let body = '', big = false;
+      req.setEncoding('utf8');
+      req.on('data', (c) => { body += c; if (body.length > 50 * 1024 * 1024) { big = true; req.destroy(); } });
+      req.on('end', async () => {
+        if (big) return;
+        let m; try { m = JSON.parse(body); } catch (e) { return send(400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }); }
+        const list = Array.isArray(m) ? m : [m];
+        const out = (await Promise.all(list.map(mcpHandle))).filter(Boolean);
+        if (!out.length) { res.writeHead(202); return res.end(); }
+        send(200, Array.isArray(m) ? out : out[0]);
+      });
+    });
+    srv.on('error', (e) => { mcpState = e.code === 'EADDRINUSE' ? 'port ' + mcp.port + ' is in use by another program: choose another port' : e.message; log('mcp server', mcpState); done(); });
+    srv.listen(mcp.port, '127.0.0.1', () => { mcpState = 'on'; log('mcp server on 127.0.0.1:' + mcp.port); done(); });
+    mcpServer = srv;
+  });
+}
+ipcMain.handle('mcpInfo', () => mcpInfo());
+ipcMain.handle('mcpSet', async (e, o) => {
+  o = o || {};
+  if (o.on != null) mcp.on = !!o.on;
+  if (o.port != null && +o.port > 1023 && +o.port < 65536) mcp.port = Math.round(+o.port);
+  if (o.newToken) mcp.token = crypto.randomBytes(24).toString('hex');
+  mcpSave();
+  await mcpStart();
+  return mcpInfo();
+});
+app.whenReady().then(() => { mcpLoad(); mcpStart(); });
 
 app.whenReady().then(createWindow);
 // macOS: clicking the Dock icon with no window open opens one again

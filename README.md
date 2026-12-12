@@ -236,6 +236,22 @@ How the template maps to OGraf:
 
 `skipAnimation` jumps straight to the step (or clears at once on stop). The graphic renders in real time only (`supportsNonRealTime: false`); if the renderer's resolution differs from the composition size, the graphic is scaled to fit.
 
+### AI assistant (MCP) (1.9)
+
+*Help > AI assistant (MCP)...* lets Claude (or any other [MCP](https://modelcontextprotocol.io) client) build and change graphics in the open project. Tick **Allow AI assistants to connect**; the dialog then shows what to paste:
+
+- **Claude Desktop**: *Settings > Developer > Edit config*, add the `"cg-motion"` entry inside `"mcpServers"`, restart Claude Desktop. It starts `mcp-bridge.js` with CG Motion's own program (no Node.js needed).
+- **Claude Code**: run the `claude mcp add --transport http cg-motion ...` line once.
+- **Other clients**: Streamable HTTP at `http://127.0.0.1:7468/mcp` with the header `Authorization: Bearer <key>`.
+
+The assistant gets these tools: `describe_format` (how projects work), `get_project`, `get_comp`, `list_fields`, `create_comp`, `update_comp` (size, length, stop markers), `open_comp`, `add_layers`, `update_layer` (properties, keyframes, fields, bindings), `delete_layers`, `move_layer`, `set_test_data`, `render_preview` (a still exactly as the exported template shows it, with test data), `create_repeater` (a whole list graphic in one call: row composition, numbered fields, count-up numbers, staggered in and out), `set_invokes` (named actions such as compact or freeHit, with their AMCP commands), `live_test` (play / next / stop / invoke / data updates step by step in the viewer, or on the CasparCG server when you ask for it), `undo` and `save_project`. Every change shows in the editor at once and is one step in Undo; the status bar says what the assistant did.
+
+Safety: the server listens on this computer only (127.0.0.1), wants the key, and refuses web pages (requests with an Origin header). *New key* makes a new one (assistants set up with the old key stop working). It is off until you switch it on, and CG Motion must be open while the assistant works. Settings are in `mcp.json` next to the other settings (`%APPDATA%\cg-motion` on Windows).
+
+### Walkthrough (1.9)
+
+The first time CG Motion starts, a short walkthrough points out the menus, tools, viewer, timeline, inspector, panels and export (it waits until the start screen is closed). *Help > Walkthrough* plays it again any time. After an update, only the steps for the new features play once; *Help > What's new* shows them again. New features get a step in `app/js/tour.js` (`Tour.STEPS`) with `since` set to their version.
+
 ## Shortcuts
 
 Space play/pause · , . step frame · J K previous/next keyframe · M stop marker · F9 easy ease · U show/hide layer properties
