@@ -551,9 +551,40 @@
     if (+st.raise) { span.style.position = 'relative'; span.style.top = (-(+st.raise) / 100) + 'em'; }
     if (st.track != null && st.track !== '') span.style.letterSpacing = (+st.track || 0) + 'px';
   }
-  function fillRich(doc, target, txt, spec) {
+  /* ---------- formatting tags in text (1.10.0) ----------
+     <b> <i> <u> <s> <sup> <sub> <br> (and <strong> <em>) in a text value become bold, italic … – only these exact tags,
+     everything else stays text, so nothing in the data ever runs as HTML. Off for a layer with L.tags === false. */
+  var TAGS_RE = /<(\/?)(b|strong|i|em|u|s|sup|sub|br)\s*\/?>/gi;
+  function hasTags(t) { TAGS_RE.lastIndex = 0; return TAGS_RE.test(String(t == null ? '' : t)); }
+  function tagStyle(el, n) {
+    if (n === 'b') el.style.fontWeight = 'bolder';
+    else if (n === 'i') el.style.fontStyle = 'italic';
+    else if (n === 'u') el.style.textDecoration = 'underline';
+    else if (n === 's') el.style.textDecoration = 'line-through';
+    else if (n === 'sup' || n === 'sub') { el.style.fontSize = '.62em'; el.style.position = 'relative'; el.style.top = n === 'sup' ? '-.6em' : '.25em'; el.style.verticalAlign = 'baseline'; }
+  }
+  /* put text with tags into target: text pieces go through put(parent, text) (a text node, or letters / words for animation) */
+  function putTagged(doc, target, txt, put) {
+    var stack = [target], at = 0, m; txt = String(txt);
+    TAGS_RE.lastIndex = 0;
+    while ((m = TAGS_RE.exec(txt))) {
+      if (m.index > at) put(stack[stack.length - 1], txt.slice(at, m.index));
+      at = TAGS_RE.lastIndex;
+      var n = m[2].toLowerCase(); n = n === 'strong' ? 'b' : n === 'em' ? 'i' : n;
+      if (n === 'br') { put(stack[stack.length - 1], '\n'); continue; }
+      if (!m[1]) { var sp = doc.createElement('span'); sp.setAttribute('data-tag', n); tagStyle(sp, n); stack[stack.length - 1].appendChild(sp); stack.push(sp); continue; }
+      for (var k = stack.length - 1; k > 0; k--) if (stack[k].getAttribute('data-tag') === n) { stack.length = k; break; }
+      TAGS_RE.lastIndex = at;
+    }
+    if (at < txt.length) put(stack[stack.length - 1], txt.slice(at));
+  }
+  function putText(doc, parent, txt, tags) {
+    if (tags && hasTags(txt)) putTagged(doc, parent, txt, function (p, t) { p.appendChild(doc.createTextNode(t)); });
+    else parent.appendChild(doc.createTextNode(txt));
+  }
+  function fillRich(doc, target, txt, spec, tags) {
     while (target.firstChild) target.removeChild(target.firstChild);
-    if (!spec) { target.appendChild(doc.createTextNode(txt)); return; }
+    if (!spec) { putText(doc, target, txt, tags); return; }
     var parts = String(txt).split(spec.sep), segs = spec.segs || [], join = spec.join == null ? ' ' : spec.join, first = true;
     for (var i = 0; i < parts.length; i++) {
       if (parts[i] === '') continue;
@@ -562,7 +593,7 @@
       first = false;
       var span = doc.createElement('span');
       applySeg(span, st);
-      span.textContent = (st.before || '') + parts[i] + (st.after || '');
+      putText(doc, span, (st.before || '') + parts[i] + (st.after || ''), tags);
       target.appendChild(span);
     }
   }
@@ -583,24 +614,26 @@
       target.appendChild(sp); units.push(sp);
     }
   }
-  function fillUnits(doc, target, txt, spec, by) {
+  function fillUnits(doc, target, txt, spec, by, tags) {
     while (target.firstChild) target.removeChild(target.firstChild);
     var units = [];
-    if (!spec) { splitUnits(doc, target, txt, by, units); return units; }
+    var split = function (p, t) { if (tags && hasTags(t)) putTagged(doc, p, t, function (q, x) { splitUnits(doc, q, x, by, units); }); else splitUnits(doc, p, t, by, units); };
+    if (!spec) { split(target, txt); return units; }
     var parts = String(txt).split(spec.sep), segs = spec.segs || [], join = spec.join == null ? ' ' : spec.join, first = true;
     for (var i = 0; i < parts.length; i++) {
       if (parts[i] === '') continue;
       var st = segs[Math.min(i, segs.length - 1)] || {};
-      if (!first && join) splitUnits(doc, target, join, by, units);
+      if (!first && join) split(target, join);
       first = false;
       var span = doc.createElement('span');
       applySeg(span, st);
-      splitUnits(doc, span, (st.before || '') + parts[i] + (st.after || ''), by, units);
+      split(span, (st.before || '') + parts[i] + (st.after || ''));
       target.appendChild(span);
     }
     return units;
   }
   function countUnits(text, by) {
+    text = String(text).replace(TAGS_RE, function (m, c, n) { return n.toLowerCase() === 'br' ? '\n' : (by === 'word' ? ' ' : ''); });
     var parts = by === 'word' ? String(text).split(/(\s+)/) : (by === 'line' ? String(text).split(/(\n)/) : Array.from(String(text)));
     var n = 0; for (var i = 0; i < parts.length; i++) if (parts[i] !== '' && !/^\s+$/.test(parts[i])) n++;
     return n;
@@ -665,11 +698,12 @@
     return o;
   }
   function setText(it, target, txt, L, by) {
-    var spec = styleSpec(L), sig = txt + specSig(spec) + (by ? '\u0002' + by : '');
+    var spec = styleSpec(L), sig = txt + specSig(spec) + (by ? '\u0002' + by : '') + (L.tags === false ? '\u0003' : '');
     if (it.c.txt === sig) return;
     it.c.txt = sig;
-    if (by) it.units = fillUnits(target.ownerDocument || document, target, txt, spec, by);
-    else { it.units = null; fillRich(target.ownerDocument || document, target, txt, spec); }
+    var tags = L.tags !== false;
+    if (by) it.units = fillUnits(target.ownerDocument || document, target, txt, spec, by, tags);
+    else { it.units = null; fillRich(target.ownerDocument || document, target, txt, spec, tags); }
     bump(it, 'txt');
   }
   /* a CSS variable on the layer element (tables use them so colours animate without touching every cell) */
@@ -1583,7 +1617,7 @@
               cell.style.cssText = 'flex:' + wts[ci2] + ' 1 0;min-width:0;display:flex;align-items:center;justify-content:' + (ALN[al] || 'flex-start') + ';text-align:' + (TAL[al] || 'left') + ';padding:0 ' + padX + 'px;overflow:hidden;white-space:nowrap;' + (L.firstBold && ci2 === 0 && !head ? 'font-weight:700;' : '');
               var inner2 = document.createElement('span');
               inner2.style.cssText = 'overflow:hidden;text-overflow:clip;';
-              fillRich(document, inner2, trows[ri2][ci2] == null ? '' : trows[ri2][ci2], tspec);
+              fillRich(document, inner2, trows[ri2][ci2] == null ? '' : trows[ri2][ci2], tspec, L.tags !== false);
               cell.appendChild(inner2); row.appendChild(cell);
             }
             el.appendChild(row); it.trows.push({ el: row, c: {} });
@@ -1647,7 +1681,7 @@
           unit.style.cssText = 'display:flex;align-items:center;flex:none;height:100%;';
           kitems.forEach(function (itx) {
             var sp2 = document.createElement('span'); sp2.style.cssText = 'flex:none;';
-            fillRich(document, sp2, itx, kspec);
+            fillRich(document, sp2, itx, kspec, L.tags !== false);
             unit.appendChild(sp2);
             var sep2 = document.createElement('span');
             sep2.style.cssText = 'flex:none;display:flex;align-items:center;margin:0 ' + r4(gap / 2) + 'px;';
