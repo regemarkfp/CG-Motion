@@ -2875,9 +2875,11 @@
     win.invoke = function (n) { return player.invoke(n); };
     win.gotoFrame = function (f) { player.gotoFrame(f); };
     win.setText = function (k, v) { var o = {}; o[k] = v; player.update(o); };
+    /* how many states NEXT steps through (its stop markers), for RFP Manager's Visual editor (1.11.0) */
+    win.stateCount = function () { return Math.max(1, player.markers().length); };
     var acts = player.project.actions || [];
     acts.forEach(function (a) {
-      if (!a.name || /^(play|stop|next|update|invoke|gotoFrame|setText)$/.test(a.name)) return;
+      if (!a.name || /^(play|stop|next|update|invoke|gotoFrame|setText|stateCount)$/.test(a.name)) return;
       win[a.name] = function () { return player.invoke(a.name); };
     });
   }
