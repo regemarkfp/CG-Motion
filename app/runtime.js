@@ -552,12 +552,17 @@
     if (st.track != null && st.track !== '') span.style.letterSpacing = (+st.track || 0) + 'px';
   }
   /* ---------- formatting tags in text (1.10.0) ----------
-     <b> <i> <u> <s> <sup> <sub> <br> (and <strong> <em>) in a text value become bold, italic … – only these exact tags,
+     <b> <i> <u> <s> <sup> <sub> <br> (and <strong> <em>), <color=#hex> and <size=%> in a text value become bold, italic, colour, size … – only these exact tags,
      everything else stays text, so nothing in the data ever runs as HTML. Off for a layer with L.tags === false. */
-  var TAGS_RE = /<(\/?)(b|strong|i|em|u|s|sup|sub|br)\s*\/?>/gi;
+  /* 1.10.1: also <color=#ff8800>…</color>, <size=150>…</size> (per cent of the line) and <case=upper|lower|title|none>…</case> */
+  /* and <img=https://…|file:///…|/media/…> – a picture in the line, as high as the text */
+  var TAGS_RE = /<(\/?)(b|strong|i|em|u|s|sup|sub|br|color|size|case)(?:=([#\w.]{1,12}))?\s*\/?>|<img=([^\s"'<>]{1,600})\s*\/?>/gi;
   function hasTags(t) { TAGS_RE.lastIndex = 0; return TAGS_RE.test(String(t == null ? '' : t)); }
-  function tagStyle(el, n) {
-    if (n === 'b') el.style.fontWeight = 'bolder';
+  function tagStyle(el, n, v) {
+    if (n === 'color') { if (/^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(v || '')) el.style.color = v; }
+    else if (n === 'size') { var pc = parseFloat(v); if (pc >= 20 && pc <= 400) el.style.fontSize = pc + '%'; }
+    else if (n === 'case') { var tt = { upper: 'uppercase', lower: 'lowercase', title: 'capitalize', none: 'none' }[String(v || '').toLowerCase()]; if (tt) el.style.textTransform = tt; }
+    else if (n === 'b') el.style.fontWeight = 'bolder';
     else if (n === 'i') el.style.fontStyle = 'italic';
     else if (n === 'u') el.style.textDecoration = 'underline';
     else if (n === 's') el.style.textDecoration = 'line-through';
@@ -570,9 +575,13 @@
     while ((m = TAGS_RE.exec(txt))) {
       if (m.index > at) put(stack[stack.length - 1], txt.slice(at, m.index));
       at = TAGS_RE.lastIndex;
+      if (m[4] !== undefined) {
+        if (/^(https?:\/\/|file:\/\/|\/|data:image\/(png|jpeg|gif|webp);)/i.test(m[4])) { var im = doc.createElement('img'); im.src = m[4]; im.alt = ''; im.style.height = '1.1em'; im.style.width = 'auto'; im.style.verticalAlign = '-0.2em'; im.style.display = 'inline'; stack[stack.length - 1].appendChild(im); }
+        continue;
+      }
       var n = m[2].toLowerCase(); n = n === 'strong' ? 'b' : n === 'em' ? 'i' : n;
       if (n === 'br') { put(stack[stack.length - 1], '\n'); continue; }
-      if (!m[1]) { var sp = doc.createElement('span'); sp.setAttribute('data-tag', n); tagStyle(sp, n); stack[stack.length - 1].appendChild(sp); stack.push(sp); continue; }
+      if (!m[1]) { var sp = doc.createElement('span'); sp.setAttribute('data-tag', n); tagStyle(sp, n, m[3]); stack[stack.length - 1].appendChild(sp); stack.push(sp); continue; }
       for (var k = stack.length - 1; k > 0; k--) if (stack[k].getAttribute('data-tag') === n) { stack.length = k; break; }
       TAGS_RE.lastIndex = at;
     }
@@ -633,7 +642,7 @@
     return units;
   }
   function countUnits(text, by) {
-    text = String(text).replace(TAGS_RE, function (m, c, n) { return n.toLowerCase() === 'br' ? '\n' : (by === 'word' ? ' ' : ''); });
+    text = String(text).replace(TAGS_RE, function (m, c, n) { return n && n.toLowerCase() === 'br' ? '\n' : (by === 'word' ? ' ' : ''); });
     var parts = by === 'word' ? String(text).split(/(\s+)/) : (by === 'line' ? String(text).split(/(\n)/) : Array.from(String(text)));
     var n = 0; for (var i = 0; i < parts.length; i++) if (parts[i] !== '' && !/^\s+$/.test(parts[i])) n++;
     return n;
