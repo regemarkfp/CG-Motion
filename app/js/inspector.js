@@ -463,7 +463,7 @@ Inspector.build = function () {
       (L.box && L.boxWrap !== false) ? full([la('fitBox', 'Shrink the text until every line fits the box', 'check')]) : null,
       full([attr('Line break code', 'text', function () { return L.lineBreak == null ? '\\n' : L.lineBreak; }, function (v) { each(function (x) { x.lineBreak = v; }); }, { placeholder: 'none' })]),
       h('p', { class: 'hint', text: 'Type Enter in the text, or send the line break code in the CasparCG field (\\n by default), to start a new line.' }),
-      full([attr('Formatting tags in the text (<b> <i> <u> <s> <sup> <sub> <br>)', 'check', function () { return L.tags !== false; }, function (v) { each(function (x) { x.tags = v; }); })]),
+      full([attr('Formatting tags in the text (<b> <i> <u> <s> <sup> <sub> <br> <color=#…> <size=…> <case=…>)', 'check', function () { return L.tags !== false; }, function (v) { each(function (x) { x.tags = v; }); })]),
       h('p', { class: 'hint', text: 'Send <i>Ruan</i> <b>Osborne</b> from CasparCG, OGraf or RFP Manager and it shows as italic and bold. Only these tags work; anything else is shown as text.' }),
       L.box ? full([attr('Scale resizes the box (text keeps its size)', 'check', function () { return L.boxScale !== false; }, function (v) { each(function (x) { x.boxScale = v; }); })]) : null,
       L.box ? h('p', { class: 'hint', text: 'Drag the handles in the viewer to resize the box; the text keeps its size and is aligned inside it (Align and Vertical). Margins below are the inner padding.' }) : null,
