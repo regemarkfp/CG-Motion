@@ -93,6 +93,13 @@ IO.fontsUsed = function (project) {
   project.comps.forEach(function (c) { c.layers.forEach(function (L) {
     function add(fam, w, it) { if (!fam) return; var k = fam.toLowerCase() + '|' + (+w || 400) + '|' + (it ? 1 : 0); if (!want[k]) { want[k] = 1; out.push({ family: fam, weight: +w || 400, italic: !!it }); } }
     if (L.type === 'text' || L.type === 'table' || L.type === 'chart' || L.type === 'crawl') add(L.font, L.weight, L.italic);
+    /* formatting tags (1.10.0): bold and italic faces travel too when the text or the test data uses <b> / <i> */
+    if ((L.type === 'text' || L.type === 'table' || L.type === 'crawl') && L.tags !== false) {
+      var said = String(L.text || '') + ' ' + (L.key && project.sample ? String(project.sample[L.key] || '') : '');
+      var bw = (+L.weight || 400) >= 600 ? 900 : 700;
+      if (/<(b|strong)>/i.test(said)) add(L.font, bw, L.italic);
+      if (/<(i|em)>/i.test(said)) { add(L.font, L.weight, true); if (/<(b|strong)>/i.test(said)) add(L.font, bw, true); }
+    }
     ((L.styles && L.styles.segs) || []).forEach(function (sg) { if (sg && (sg.font || sg.weight || sg.italic)) add(sg.font || L.font, sg.weight || L.weight, sg.italic === '' ? L.italic : sg.italic); });
   }); });
   return out;

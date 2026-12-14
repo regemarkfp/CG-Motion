@@ -18,6 +18,7 @@ Tour.STEPS = [
   { since: '1.0', title: 'Export', target: function () { return Tour.button(/^Export template$/); }, text: 'Writes the composition as a single HTML template (fonts and pictures inside it) into your export folder. Save keeps the editable project (.cgm).' },
   { since: '1.8', title: 'Updates inside CG Motion', target: function () { return Tour.menu('About'); }, text: 'CG Motion checks for new versions when it starts and can download and install them for you. About > Check for updates does it by hand.' },
   { since: '1.9', title: 'Build graphics with an AI assistant', target: function () { return Tour.menu('Help'); }, text: 'Help > AI assistant (MCP) lets Claude (or another AI assistant on this computer) build and change graphics in your project: compositions, layers, animation, repeaters, invokes and live tests. You watch every change happen here and can undo it.' },
+  { since: '1.10', title: 'Bold and italic from the data', target: '#right', text: 'Text layers read formatting tags: send <i>Ruan</i> <b>Osborne</b> from CasparCG, OGraf or RFP Manager (Ctrl+B / Ctrl+I there) and it shows in italic and bold. <u>, <s>, <sup>, <sub> and <br> work too; anything else stays plain text. Untick Formatting tags in the Inspector to show tags as typed.' },
   { since: '1.9', title: 'Watch this again', target: function () { return Tour.menu('Help'); }, text: 'Help > Walkthrough plays this tour again any time, and Help > What\'s new shows only what changed in the last update.', always: true }
 ];
 
