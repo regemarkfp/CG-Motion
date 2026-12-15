@@ -1432,6 +1432,9 @@
 
       if (L.type === 'text') {
         var dtx = L.key ? this.dv(L.key) : null, txt = dtx != null ? String(dtx) : (L.text || '');
+        /* a running clock (1.12.0): a field named <name>_text runs by itself on air while <name>_running is 1, from <name>_ms
+           (RFP Manager sends clock_ms, clock_running, clock_dir and, for athletics, clock_digits with the race decimals) */
+        if (L.key && /_text$/.test(L.key)) { var ctx0 = this.runClock(L.key.slice(0, -5)); if (ctx0 != null) txt = ctx0; }
         var uua = this.upd && this.upd[L.id] && this.upd[L.id].units ? this.upd[L.id] : null, uby = uua ? uua.by : (taActive(L) ? (L.ta.by || 'letter') : null);
         if (this.repN != null && txt.indexOf('{#}') >= 0) txt = txt.split('{#}').join(String(this.repN));
         txt = lineBreaks(txt, L);
@@ -2716,7 +2719,7 @@
         if (self.opts.onHide) self.opts.onHide();
         return;
       }
-      if (moved || self.hasFree || self.dirty || self.gliding) self.render();
+      if (moved || self.hasFree || self.dirty || self.gliding || self.ticking) { self.ticking = false; self.render(); }
       else if (self.settle) { self.settle = false; self.render(); }
       if (self.opts.onFrame) self.opts.onFrame(self.main.time);
       root.requestAnimationFrame(tick);
@@ -2857,8 +2860,24 @@
     this.dirty = true;
     this.startLoop();
   };
+  /* the running clock's text now: from the last <base>_ms, plus the time since it came while <base>_running */
+  P.runClock = function (base) {
+    var ms = parseFloat(this.dv(base + '_ms'));
+    if (isNaN(ms)) return null;
+    var run = /^(1|true|yes|on)$/i.test(String(this.dv(base + '_running') || '')), dir = String(this.dv(base + '_dir') || '1') === '-1' ? -1 : 1;
+    if (run && this.live) { ms += dir * (Date.now() - (this.dataAt || Date.now())); this.ticking = true; }
+    ms = Math.max(0, ms);
+    var dg = this.dv(base + '_digits');
+    if (dg != null && dg !== '') {
+      var d = Math.max(0, Math.min(3, parseInt(dg, 10) || 0)), f = Math.pow(10, d), t = Math.floor(ms / (1000 / f)) / f, m = Math.floor(t / 60), sec = t - m * 60, ss = sec.toFixed(d);
+      return m ? m + ':' + (sec < 10 ? '0' : '') + ss : ss;
+    }
+    var s0 = Math.floor(ms / 1000);
+    return (s0 >= 3600 ? Math.floor(s0 / 3600) + ':' : '') + ('0' + Math.floor((s0 % 3600) / 60)).slice(-2) + ':' + ('0' + (s0 % 60)).slice(-2);
+  };
   P.update = function (d) {
     var o = parseData(d), k, ch = {};
+    this.dataAt = Date.now();
     for (k in o) { ch[k] = { from: this.data[k], to: o[k] }; this.data[k] = o[k]; }
     if (this.live && this.shown) this.updated(ch);
     this.dirty = true;
