@@ -12,7 +12,7 @@
     blur: 0, bright: 100, contrast: 100, sat: 100, hue: 0,
     shX: 0, shY: 4, shBlur: 10, shColor: '#00000080', bg: '#00000000', prog: 100, texOp: 35,
     texX: 0, texY: 0, texSc: 100, texRot: 0, texBr: 100, texCt: 100, texBlur: 0, texHue: 0, texSat: 100,
-    barVal: 60, barVal2: 0, barMax: 100, slant: 0
+    barVal: 60, barVal2: 0, barMax: 100, slant: 0, trim: 0, marker: -1, along: 0
   };
   var COLOR_PROPS = { fill: 1, fill2: 1, stroke: 1, color: 1, shColor: 1, bg: 1 };
   var IDENT = [1, 0, 0, 1, 0, 0];
@@ -443,8 +443,8 @@
             it.applied = {};
           } catch (e) {}
         }
-      } else if (L.type === 'table' || L.type === 'chart' || L.type === 'crawl') {
-        el.style.overflow = L.type === 'chart' ? 'visible' : 'hidden';
+      } else if (L.type === 'table' || L.type === 'chart' || L.type === 'crawl' || L.type === 'path') {
+        el.style.overflow = L.type === 'chart' || L.type === 'path' ? 'visible' : 'hidden';
       } else if (L.type === 'comp') {
         el.style.overflow = 'hidden';
         var sub = null, cs = this.project.comps;
@@ -924,6 +924,153 @@
     return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p;
   }
   function fmtNum(v) { return Math.abs(v - Math.round(v)) < 1e-9 ? String(Math.round(v)) : String(Math.round(v * 10) / 10); }
+  /* ---------- paths (1.13.0) ---------- */
+  /* the points of a path (0-1 of the layer box) as an even polyline: smooth through the points (Catmull-Rom) or straight
+     between them; with the length along it so any part (from - to, 0-1) can be drawn */
+  function pathLine(L, w, h) {
+    var p = (L.pts || []).filter(function (q) { return q && isFinite(q[0]) && isFinite(q[1]); }).map(function (q) { return [q[0] * w, q[1] * h]; });
+    var closed = !!L.closed && p.length > 2, out = [], i, k;
+    if (p.length < 2) return { pts: p, len: [0], total: 0 };
+    if (L.smooth === false) { out = p.slice(); if (closed) out.push(p[0]); }
+    else {
+      var n = p.length, at = function (j) { return closed ? p[(j + n) % n] : p[Math.max(0, Math.min(n - 1, j))]; }, segs = closed ? n : n - 1;
+      for (i = 0; i < segs; i++) {
+        var p0 = at(i - 1), p1 = at(i), p2 = at(i + 1), p3 = at(i + 2);
+        var d = Math.sqrt((p2[0] - p1[0]) * (p2[0] - p1[0]) + (p2[1] - p1[1]) * (p2[1] - p1[1])), steps = Math.max(2, Math.min(40, Math.ceil(d / 6)));
+        for (k = 0; k < steps; k++) {
+          var u = k / steps, u2 = u * u, u3 = u2 * u;
+          out.push([0.5 * (2 * p1[0] + (-p0[0] + p2[0]) * u + (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * u2 + (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * u3),
+            0.5 * (2 * p1[1] + (-p0[1] + p2[1]) * u + (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * u2 + (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * u3)]);
+        }
+      }
+      out.push(closed ? p[0] : p[n - 1]);
+    }
+    var len = [0];
+    for (i = 1; i < out.length; i++) len.push(len[i - 1] + Math.sqrt((out[i][0] - out[i - 1][0]) * (out[i][0] - out[i - 1][0]) + (out[i][1] - out[i - 1][1]) * (out[i][1] - out[i - 1][1])));
+    return { pts: out, len: len, total: len[len.length - 1] };
+  }
+  /* the point (and direction) at f (0-1) of the way along */
+  function pathAt(G, f) {
+    var d = Math.max(0, Math.min(1, f)) * G.total, i = 1;
+    while (i < G.len.length - 1 && G.len[i] < d) i++;
+    var a = G.pts[i - 1] || [0, 0], b = G.pts[i] || a, sl = G.len[i] - G.len[i - 1], u = sl > 0 ? (d - G.len[i - 1]) / sl : 0;
+    var dx = b[0] - a[0], dy = b[1] - a[1], dl = Math.sqrt(dx * dx + dy * dy) || 1;
+    return { x: a[0] + dx * u, y: a[1] + dy * u, tx: dx / dl, ty: dy / dl };
+  }
+  /* SVG path data for the part from a to b (0-1) */
+  function pathPart(G, a, b) {
+    if (G.total <= 0 || b <= a) return '';
+    var s = pathAt(G, a), e = pathAt(G, b), da = a * G.total, db = b * G.total, out = 'M' + r4(s.x) + ' ' + r4(s.y), i;
+    for (i = 1; i < G.pts.length - 1; i++) if (G.len[i] > da && G.len[i] < db) out += 'L' + r4(G.pts[i][0]) + ' ' + r4(G.pts[i][1]);
+    return out + 'L' + r4(e.x) + ' ' + r4(e.y);
+  }
+  /* sectors, one per line: "0-35 #ff2d2d SECTOR 1" (from-to in % of the path, a colour, the label – any order after the range) */
+  function parseSectors(txt) {
+    var out = [];
+    String(txt || '').split(/\n|;/).forEach(function (line) {
+      var m = /^\s*(\d+(?:\.\d+)?)\s*[-–]\s*(\d+(?:\.\d+)?)\s*%?\s*(.*)$/.exec(line);
+      if (!m) return;
+      var rest = m[3], cm = /#[0-9a-f]{3,8}\b/i.exec(rest), col = cm ? cm[0] : '';
+      if (cm) rest = rest.replace(cm[0], '');
+      rest = rest.replace(/^[\s|,]+|[\s|,]+$/g, '');
+      out.push({ a: Math.min(+m[1], +m[2]) / 100, b: Math.max(+m[1], +m[2]) / 100, color: col, label: rest });
+    });
+    return out;
+  }
+  function pathSVG(L, w, h, o) {
+    var G = pathLine(L, w, h), lw = Math.max(0.5, +o.lineW || 6), col = css(o.color), out = '', i;
+    if (G.total <= 0) return '';
+    var esc2 = function (x) { return String(x).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+    var cap = ' fill="none" stroke-linecap="round" stroke-linejoin="round"', dash = String(L.dash || '').replace(/[^0-9.\s,]/g, '').trim();
+    var glow = Math.max(0, +L.glow || 0), filt = glow ? ' style="filter:drop-shadow(0 0 ' + glow + 'px ' + col + ')"' : '';
+    out += '<svg xmlns="http://www.w3.org/2000/svg" width="' + r4(w) + '" height="' + r4(h) + '" viewBox="0 0 ' + r4(w) + ' ' + r4(h) + '" style="position:absolute;left:0;top:0;overflow:visible">';
+    /* the course under the route (the whole path), in the base colour, a little wider */
+    if (parseColor(o.base)[3] > 0) out += '<path d="' + pathPart(G, 0, 1) + '"' + cap + ' stroke="' + css(o.base) + '" stroke-width="' + r4(lw + (L.baseW == null || L.baseW === '' ? 6 : +L.baseW)) + '"/>';
+    var a = o.start, b = Math.max(o.start, o.end), secs = parseSectors(o.sectors), labels = [];
+    if (!secs.length) { if (b > a) out += '<path d="' + pathPart(G, a, b) + '"' + cap + ' stroke="' + col + '" stroke-width="' + r4(lw) + '"' + (dash ? ' stroke-dasharray="' + dash + '"' : '') + filt + '/>'; }
+    else for (i = 0; i < secs.length; i++) {
+      var sc = secs[i], sa = Math.max(a, sc.a), sb = Math.min(b, sc.b), scol = sc.color ? css(normColor(sc.color) || sc.color) : col;
+      /* each sector's line ends square where it meets the next one, round at the very ends */
+      if (sb > sa) out += '<path d="' + pathPart(G, sa, sb) + '" fill="none" stroke-linejoin="round" stroke-linecap="' + (sc.a <= 0.001 || sc.b >= 0.999 ? 'round' : 'butt') + '" stroke="' + scol + '" stroke-width="' + r4(lw) + '"' + (dash ? ' stroke-dasharray="' + dash + '"' : '') + (glow ? ' style="filter:drop-shadow(0 0 ' + glow + 'px ' + scol + ')"' : '') + '/>';
+      if (sc.label && L.labels !== false) labels.push({ f: (sc.a + sc.b) / 2, text: sc.label, color: scol, raw: sc.color || '' });
+    }
+    /* the head where the line is drawing */
+    var hd = L.head || 'none';
+    if (hd !== 'none' && b > a && b < 0.9995) {
+      var hp = pathAt(G, b), hr = Math.max(3, lw * 0.9);
+      out += hd === 'ring' ? '<circle cx="' + r4(hp.x) + '" cy="' + r4(hp.y) + '" r="' + r4(hr * 1.3) + '" fill="' + css(o.head) + '" stroke="' + col + '" stroke-width="' + r4(lw * 0.45) + '"/>'
+        : '<circle cx="' + r4(hp.x) + '" cy="' + r4(hp.y) + '" r="' + r4(hr) + '" fill="' + css(o.head) + '"/>';
+    }
+    /* the live marker (where the leader is: 0-100, below 0 = none) */
+    var mk = +o.marker;
+    if (isFinite(mk) && mk >= 0) {
+      var mp = pathAt(G, mk / 100), mr = Math.max(6, lw * 1.4);
+      out += '<circle cx="' + r4(mp.x) + '" cy="' + r4(mp.y) + '" r="' + r4(mr * 1.9) + '" fill="' + css(o.head) + '" opacity="0.25"/><circle cx="' + r4(mp.x) + '" cy="' + r4(mp.y) + '" r="' + r4(mr) + '" fill="' + css(o.head) + '" stroke="#ffffff" stroke-width="' + r4(Math.max(2, lw * 0.35)) + '"/>';
+    }
+    out += '</svg>';
+    /* labels: a box in the sector's colour beside its middle, on the outer side, coming in as the line reaches it */
+    var fs = Math.max(6, +o.fs || 22), off = (L.labelOff == null || L.labelOff === '' ? 14 : +L.labelOff) + lw / 2, side = L.labelSide || 'auto';
+    var cx = 0, cy = 0; for (i = 0; i < G.pts.length; i++) { cx += G.pts[i][0]; cy += G.pts[i][1]; } cx /= G.pts.length || 1; cy /= G.pts.length || 1;
+    var slant = +L.labelSlant || 0;
+    labels.forEach(function (lb) {
+      var vis = Math.max(0, Math.min(1, (b - lb.f) / 0.04 + 0.5)) * (lb.f >= a ? 1 : 0);
+      if (vis <= 0) return;
+      var pp = pathAt(G, lb.f), nx = -pp.ty, ny = pp.tx;
+      if (side === 'right') { nx = -nx; ny = -ny; } else if (side === 'auto' && ((pp.x - cx) * nx + (pp.y - cy) * ny) < 0) { nx = -nx; ny = -ny; }
+      var lx = pp.x + nx * (off + fs * 0.7), ly = pp.y + ny * (off + fs * 0.7), pc = parseColor(lb.raw ? (normColor(lb.raw) || lb.raw) : o.color);
+      var dark = (0.299 * pc[0] + 0.587 * pc[1] + 0.114 * pc[2]) > 150;
+      out += '<div style="position:absolute;left:' + r4(lx) + 'px;top:' + r4(ly) + 'px;transform:translate(-50%,-50%)' + (slant ? ' skewX(' + slant + 'deg)' : '') + ';opacity:' + r4(vis) + ';white-space:nowrap;padding:' + r4(fs * 0.12) + 'px ' + r4(fs * 0.45) + 'px;background:' + lb.color + ';color:' + (dark ? '#111' : '#fff') +
+        ';font:' + (L.weight || 700) + ' ' + r4(fs) + 'px/' + r4(fs * 1.2) + 'px \'' + esc2(L.font || 'Arial').replace(/'/g, '') + '\',Arial,sans-serif;text-transform:uppercase;letter-spacing:.02em"><span style="display:inline-block' + (slant ? ';transform:skewX(' + (-slant) + 'deg)' : '') + '">' + esc2(lb.text) + '</span></div>';
+    });
+    if (pml(o)) {
+      var mp2 = pathAt(G, Math.max(0, +o.marker) / 100);
+      out += '<div style="position:absolute;left:' + r4(mp2.x) + 'px;top:' + r4(mp2.y - Math.max(6, lw * 1.4) * 2.2) + 'px;transform:translate(-50%,-100%);white-space:nowrap;padding:' + r4(fs * 0.12) + 'px ' + r4(fs * 0.45) + 'px;background:' + css(o.head) + ';color:#111;font:700 ' + r4(fs) + 'px/' + r4(fs * 1.2) + 'px \'' + esc2(L.font || 'Arial').replace(/'/g, '') + '\',Arial,sans-serif;text-transform:uppercase">' + esc2(o.markerText) + '</div>';
+    }
+    return out;
+    function pml(q) { return q.markerText && isFinite(+q.marker) && +q.marker >= 0; }
+  }
+  /* GPX / KML / GeoJSON route -> points (0-1 of a box that keeps the map's shape) and the distance in km */
+  function routeFromGeo(text, maxPts) {
+    var ll = [], m, re;
+    var src = String(text || '');
+    if (/^\s*[\[{]/.test(src)) {
+      try {
+        var g = JSON.parse(src), walk = function (c) { if (Array.isArray(c) && typeof c[0] === 'number') ll.push([+c[1], +c[0]]); else if (Array.isArray(c)) c.forEach(walk); };
+        (g.features || [g]).forEach(function (f) { walk(((f.geometry || f).coordinates) || []); });
+      } catch (e) {}
+    } else {
+      re = /<(?:trkpt|rtept)\b[^>]*?\blat="([-\d.]+)"[^>]*?\blon="([-\d.]+)"|<(?:trkpt|rtept)\b[^>]*?\blon="([-\d.]+)"[^>]*?\blat="([-\d.]+)"/g;
+      while ((m = re.exec(src))) ll.push(m[1] != null ? [+m[1], +m[2]] : [+m[4], +m[3]]);
+      if (!ll.length) {
+        var cs = /<coordinates>([\s\S]*?)<\/coordinates>/g;
+        while ((m = cs.exec(src))) m[1].trim().split(/\s+/).forEach(function (t2) { var q = t2.split(','); if (q.length >= 2 && isFinite(+q[0]) && isFinite(+q[1])) ll.push([+q[1], +q[0]]); });
+      }
+    }
+    ll = ll.filter(function (q) { return isFinite(q[0]) && isFinite(q[1]); });
+    if (ll.length < 2) return null;
+    var km = 0, R = 6371, rad = Math.PI / 180, i;
+    for (i = 1; i < ll.length; i++) {
+      var dla = (ll[i][0] - ll[i - 1][0]) * rad, dlo = (ll[i][1] - ll[i - 1][1]) * rad, h2 = Math.sin(dla / 2) * Math.sin(dla / 2) + Math.cos(ll[i - 1][0] * rad) * Math.cos(ll[i][0] * rad) * Math.sin(dlo / 2) * Math.sin(dlo / 2);
+      km += 2 * R * Math.asin(Math.min(1, Math.sqrt(h2)));
+    }
+    var lat0 = ll.reduce(function (s2, q) { return s2 + q[0]; }, 0) / ll.length, kx = Math.cos(lat0 * rad);
+    var xy = ll.map(function (q) { return [q[1] * kx, -q[0]]; });
+    var x0 = Math.min.apply(null, xy.map(function (q) { return q[0]; })), x1 = Math.max.apply(null, xy.map(function (q) { return q[0]; }));
+    var y0 = Math.min.apply(null, xy.map(function (q) { return q[1]; })), y1 = Math.max.apply(null, xy.map(function (q) { return q[1]; }));
+    var sw = Math.max(1e-9, x1 - x0), sh = Math.max(1e-9, y1 - y0);
+    /* fewer points: keep the shape (Douglas-Peucker), at most maxPts */
+    var keep = function (pts, tol) {
+      if (pts.length < 3) return pts;
+      var a2 = pts[0], b2 = pts[pts.length - 1], best = -1, bi = 0, dx = b2[0] - a2[0], dy = b2[1] - a2[1], dl = Math.sqrt(dx * dx + dy * dy) || 1e-12;
+      for (var j = 1; j < pts.length - 1; j++) { var dd = dl > 1e-9 ? Math.abs(dy * pts[j][0] - dx * pts[j][1] + b2[0] * a2[1] - b2[1] * a2[0]) / dl : Math.sqrt((pts[j][0] - a2[0]) * (pts[j][0] - a2[0]) + (pts[j][1] - a2[1]) * (pts[j][1] - a2[1])); if (dd > best) { best = dd; bi = j; } }
+      if (best <= tol) return [a2, b2];
+      return keep(pts.slice(0, bi + 1), tol).slice(0, -1).concat(keep(pts.slice(bi), tol));
+    };
+    var norm = xy.map(function (q) { return [(q[0] - x0) / sw, (q[1] - y0) / sh]; }), tol = 0.0008, simple = keep(norm, tol), lim = maxPts || 300;
+    while (simple.length > lim && tol < 0.05) { tol *= 1.6; simple = keep(norm, tol); }
+    var first = ll[0], last = ll[ll.length - 1], loop = Math.abs(first[0] - last[0]) < 0.0003 && Math.abs(first[1] - last[1]) < 0.0003;
+    return { pts: simple.map(function (q) { return [Math.round(q[0] * 10000) / 10000, Math.round(q[1] * 10000) / 10000]; }), aspect: sw / sh, km: Math.round(km * 1000) / 1000, loop: loop };
+  }
   function chartSVG(L, w, h, series, o) {
     var kind = L.chart || 'line', fs = o.fs, font = esc(o.font), txt = o.color, prog = Math.max(0, Math.min(1, o.prog));
     var cols = String(L.colors || '').split(/[,\s]+/).filter(Boolean).map(function (c) { return css(normColor(c) || c); });
@@ -1126,7 +1273,24 @@
     /* on a text box, scale makes the box bigger or smaller and the text keeps its size */
     it.kx = 1; it.ky = 1;
     if (L.type === 'text' && L.box && L.boxScale !== false) { it.kx = Math.abs(sx); it.ky = Math.abs(sy); sx = 1; sy = 1; }
-    var r = (evalProp(L, 'rot', t, pr) + (ufx && ufx.rot ? ufx.rot : 0)) * Math.PI / 180, cos = Math.cos(r), sin = Math.sin(r);
+    var rdeg = evalProp(L, 'rot', t, pr) + (ufx && ufx.rot ? ufx.rot : 0);
+    var par0 = L.parent && node.byId[L.parent];
+    /* a motion path (1.13.0): the layer rides along a path layer – Along (0-100 %) is where; optionally turned with it.
+       Its own position is not used then; its rotation adds to the path's direction. */
+    if (L.follow) {
+      var fp = this.followPoint(node, it, L.follow, evalProp(L, 'along', t, pr), t);
+      if (fp) {
+        var fx = fp.x, fy = fp.y, fa = fp.a;
+        if (par0 && par0 !== it && !L.pEdge) {
+          this.matrix(node, par0, t);
+          var pmx = par0.cpm || par0.pm || IDENT, pinv = invert(pmx);
+          if (pinv) { var q0 = apply(pinv, fx, fy); fx = q0[0]; fy = q0[1]; fa -= Math.atan2(pmx[1], pmx[0]) * 180 / Math.PI; }
+        }
+        x = fx + (ufx ? ufx.dx : 0); y = fy + (ufx ? ufx.dy : 0);
+        if (L.orient) rdeg += fa;
+      }
+    }
+    var r = rdeg * Math.PI / 180, cos = Math.cos(r), sin = Math.sin(r);
     var kx = evalProp(L, 'skx', t, pr), ky = evalProp(L, 'sky', t, pr), m;
     if (kx || ky) {
       /* rotate x skew x scale */
@@ -1155,6 +1319,19 @@
     it.cpm = translate(mc, -it.ax, -it.ay);
   };
 
+  /* the point (in the composition) and direction (degrees) at f % along a path layer in the same composition */
+  P.followPoint = function (node, it, id, f, t) {
+    var pi = node.byId[id];
+    if (!pi || pi === it || !pi.layer || pi.layer.type !== 'path') return null;
+    this.renderItem(node, pi, t, this.curWall || 0);
+    var PL = this.viewOf(pi), sig = JSON.stringify([PL.pts, PL.smooth, PL.closed, r4(pi.w), r4(pi.h)]);
+    if (!pi.pg || pi.pg.sig !== sig) pi.pg = { sig: sig, G: pathLine(PL, pi.w, pi.h) };
+    var G = pi.pg.G;
+    if (!G || G.total <= 0) return null;
+    var q = pathAt(G, Math.max(0, Math.min(100, +f || 0)) / 100), m = pi.pm || IDENT, w = apply(m, q.x, q.y);
+    var dx = m[0] * q.tx + m[2] * q.ty, dy = m[1] * q.tx + m[3] * q.ty;
+    return { x: w[0], y: w[1], a: Math.atan2(dy, dx) * 180 / Math.PI };
+  };
   /* width and height of a sized layer; can be told to match its parent's box (a plate that hugs a text) */
   P.size = function (node, it, L, t, wall, ev) {
     var w = Math.max(0, ev('w')) * (it.kx == null ? 1 : it.kx), h = Math.max(0, ev('h')) * (it.ky == null ? 1 : it.ky);
@@ -1178,8 +1355,8 @@
 
   /* Mapped properties: any property of a layer can take its value from a CasparCG data field.
      Returns the layer itself, or a thin view of it with the mapped values applied. */
-  var BOOLS = { visible: 1, italic: 1, upper: 1, gradient: 1, freeRun: 1, shadow: 1, header: 1, legend: 1, cumul: 1, startFull: 1, fitBox: 1, firstBold: 1, 'tex.on': 1, 'tex.invert': 1, 'tex.gray': 1, 'tex.maskInv': 1 };
-  var NUMS = { maxW: 1, wrapW: 1, fps: 1, speed: 1, gap: 1, ymax: 1, anim: 1, stagger: 1, start: 1, end: 1, padL: 1, padR: 1, padT: 1, padB: 1, xStart: 1, ysteps: 1, 'tex.htFrom': 1, 'tex.htTo': 1, 'tex.gFrom': 1, 'tex.gTo': 1, 'tex.count': 1, 'tex.duty': 1, 'tex.reach': 1, 'tex.scale': 1, 'tex.aspect': 1, 'tex.angle': 1, 'tex.speed': 1, 'tex.dir': 1, 'tex.dist': 1, 'tex.period': 1, 'tex.rate': 1, 'tex.amount': 1, 'tex.spin': 1, 'tex.pulse': 1, 'tex.pulseT': 1, 'tex.fadeLen': 1, 'tex.feather': 1 };
+  var BOOLS = { visible: 1, italic: 1, upper: 1, gradient: 1, freeRun: 1, shadow: 1, header: 1, legend: 1, cumul: 1, startFull: 1, fitBox: 1, firstBold: 1, labels: 1, smooth: 1, closed: 1, orient: 1, 'tex.on': 1, 'tex.invert': 1, 'tex.gray': 1, 'tex.maskInv': 1 };
+  var NUMS = { labelOff: 1, baseW: 1, glow: 1, maxW: 1, wrapW: 1, fps: 1, speed: 1, gap: 1, ymax: 1, anim: 1, stagger: 1, start: 1, end: 1, padL: 1, padR: 1, padT: 1, padB: 1, xStart: 1, ysteps: 1, 'tex.htFrom': 1, 'tex.htTo': 1, 'tex.gFrom': 1, 'tex.gTo': 1, 'tex.count': 1, 'tex.duty': 1, 'tex.reach': 1, 'tex.scale': 1, 'tex.aspect': 1, 'tex.angle': 1, 'tex.speed': 1, 'tex.dir': 1, 'tex.dist': 1, 'tex.period': 1, 'tex.rate': 1, 'tex.amount': 1, 'tex.spin': 1, 'tex.pulse': 1, 'tex.pulseT': 1, 'tex.fadeLen': 1, 'tex.feather': 1 };
   function copyObj(o) { var r = {}, k; for (k in (o || {})) r[k] = o[k]; return r; }
   P.viewOf = function (it) {
     var L = it.layer, b = L.bind;
@@ -1665,6 +1842,19 @@
           it.c.csig = csig;
           el.innerHTML = chartSVG(CL, Math.max(1, it.w - cpad * 2), Math.max(1, it.h - cpad * 2), series, { raw: craw, fs: ev('fontSize'), font: L.font || 'Arial', weight: L.weight || 400, color: css(ev('color')), bg: ev('bg'), prog: prog, lineW: ev('strokeW') });
           bump(it, 'chart');
+        }
+      } else if (L.type === 'path') {
+        /* a path (1.13.0): a route that draws itself on, coloured in sectors with labels, with a head and a live marker */
+        this.size(node, it, L, t, wall, ev);
+        S(it, 'width', r4(it.w) + 'px'); S(it, 'height', r4(it.h) + 'px');
+        var pend = Math.max(0, Math.min(100, ev('prog'))) / 100, pst = Math.max(0, Math.min(100, ev('trim'))) / 100;
+        if (+L.anim > 0) { var ua2 = Math.max(0, Math.min(1, (t - L.start) / +L.anim)); pend *= ua2 < 0.5 ? 4 * ua2 * ua2 * ua2 : 1 - Math.pow(-2 * ua2 + 2, 3) / 2; }
+        var psec = L.sectors || '', pmk = ev('marker'), pml = L.markerText || '';
+        var psig = JSON.stringify([L.pts, L.smooth, L.closed, r4(it.w), r4(it.h), Math.round(pend * 2000), Math.round(pst * 2000), psec, r4(pmk), pml, ev('strokeW'), ev('color'), ev('bg'), ev('fill'), ev('fontSize'), L.baseW, L.labels, L.labelOff, L.labelSide, L.head, L.glow, L.dash, L.font, L.weight, L.labelSlant, this.fontVer]);
+        if (it.c.psig !== psig) {
+          it.c.psig = psig;
+          el.innerHTML = pathSVG(L, it.w, it.h, { end: pend, start: pst, sectors: psec, marker: pmk, markerText: pml, lineW: ev('strokeW'), color: ev('color'), base: ev('bg'), head: ev('fill'), fs: ev('fontSize') });
+          bump(it, 'path');
         }
       } else if (L.type === 'crawl') {
         this.size(node, it, L, t, wall, ev);
@@ -2906,6 +3096,6 @@
   root.CGRuntime = {
     Player: Player, evalProp: evalProp, DEF: DEF, COLOR_PROPS: COLOR_PROPS, parseColor: parseColor, toHex: toHex, css: css,
     bezier: bezier, easeCurve: easeCurve, matteSpecs: matteSpecs, baseProp: baseProp, BOOLS: BOOLS, NUMS: NUMS, normColor: normColor, swatchColor: swatchColor, resolveSrc: resolveSrc, mul: mul, invert: invert, apply: apply, translate: translate,
-    texTile: texTile, TEX_CSS: TEX_CSS, updKey: updKey, UPD_CH: UPD_CH, installFonts: installFonts, parseData: parseData, bindCaspar: bindCaspar, parseTable: parseTable, parseSeries: parseSeries, parseDual: parseDual, cellFields: cellFields, cellMap: cellMap, TEX_PREVIEW: TEX_PREVIEW, TEXF: TEXF, TEXP: TEXP, compileExpr: compileExpr, exprFields: exprFields
+    texTile: texTile, TEX_CSS: TEX_CSS, updKey: updKey, UPD_CH: UPD_CH, installFonts: installFonts, parseData: parseData, bindCaspar: bindCaspar, parseTable: parseTable, parseSeries: parseSeries, parseDual: parseDual, cellFields: cellFields, cellMap: cellMap, pathLine: pathLine, pathAt: pathAt, parseSectors: parseSectors, routeFromGeo: routeFromGeo, TEX_PREVIEW: TEX_PREVIEW, TEXF: TEXF, TEXP: TEXP, compileExpr: compileExpr, exprFields: exprFields
   };
 })(typeof window !== 'undefined' ? window : this);

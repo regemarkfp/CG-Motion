@@ -78,7 +78,7 @@ textarea{width:100%;resize:vertical;user-select:text}
 .ov-anchor{stroke:#ff4d6d;stroke-width:1.5}
 #stage-bar{border-top:1px solid #131313;border-bottom:0}
 #zoom-label{width:44px;text-align:center;color:#b1b1b1}
-body.tool-text #stage-wrap{cursor:text}body.tool-rect #stage-wrap,body.tool-ellipse #stage-wrap{cursor:crosshair}
+body.tool-text #stage-wrap{cursor:text}body.tool-rect #stage-wrap,body.tool-ellipse #stage-wrap,body.tool-pen #stage-wrap{cursor:crosshair}
 /* timeline */
 #timeline{display:flex;flex-direction:column;background:#232323}
 #tl-frame{width:60px}
