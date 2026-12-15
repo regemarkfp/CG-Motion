@@ -37,7 +37,7 @@ Mcp.color = function (v) { var n = RT.normColor(v); return n || v; };
 Mcp.cleanLayer = function (c, o, ids) {
   if (!o || typeof o !== 'object') Mcp.fail('Each layer must be an object.');
   var type = o.type;
-  if (!/^(text|shape|image|sequence|lottie|comp|null|table|chart|crawl)$/.test(type || '')) Mcp.fail('Layer type must be text, shape, image, comp, null, table, chart or crawl (got "' + type + '").');
+  if (!/^(text|shape|image|sequence|lottie|comp|null|table|chart|crawl|path)$/.test(type || '')) Mcp.fail('Layer type must be text, shape, image, comp, null, table, chart, crawl or path (got "' + type + '").');
   if (type === 'comp') {
     var sub = Mcp.comp(o.comp);
     if (sub.id === c.id || App.compUses(sub.id, c.id)) Mcp.fail('A composition cannot contain itself.');
