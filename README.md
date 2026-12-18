@@ -37,6 +37,23 @@ A timeline-based editor for CasparCG HTML templates. Free, runs locally, no subs
 
 More in the [user guide](docs/CG%20Motion%20Guide.pdf).
 
+## System requirements
+
+CG Motion runs on Electron 33 (the engine of Chrome). These are guidelines, not benchmarks.
+
+| | Minimum | Recommended |
+|---|---|---|
+| **System** | Windows 10 64-bit, or 64-bit Linux (Ubuntu 18.04 or newer) | Windows 11 or 10 64-bit |
+| **Processor** | 64-bit dual-core (around an Intel i3 / AMD Ryzen 3 from 2015 on) | Quad-core or better (a recent Intel i5 / AMD Ryzen 5) |
+| **Memory** | 4 GB | 8 GB; 16 GB for big image sequences, large Photoshop / Affinity imports or many long compositions |
+| **Graphics** | Integrated graphics with hardware acceleration | A recent integrated or a dedicated GPU, for a smooth preview of blur, glow, textures and many layers |
+| **Disk** | About 500 MB free | An SSD with room for your projects and image sequences |
+| **Screen** | 1366 × 768 | 1920 × 1080 or larger, ideally a second monitor |
+
+- Windows 7 / 8 and 32-bit computers are not supported (current Electron does not run on them). There is no Mac build yet.
+- Building graphics and playing them are separate: the PC that plays the templates on air needs what CasparCG needs (usually more, with an NVIDIA GPU preferred). An exported template is a single HTML page, so CasparCG, OGraf or a browser output does not need CG Motion installed.
+- What uses the most: image sequences, and blur, glow or texture effects on many layers at once. Paths, charts, tables and text are light.
+
 ## Start
 
 ### As a Windows program (.exe)
@@ -149,6 +166,8 @@ Tick **Motion blur** under Effects on a layer. It is blurred along the way it tr
 ## Text, tables, charts and crawls
 
 - **Multiline text:** press Enter in the text, or send `\n` in the CasparCG field (the *Line break code* can be changed). On a text box, *Shrink the text until every line fits the box* makes long text smaller instead of spilling out.
+- **3D layers (1.14.0):** like After Effects, the **3D switch** (the cube beside each layer in the timeline, or *3D layer* in the Inspector) makes a layer 3D: it gets **Position Z** and **X / Y / Z Rotation** (Z is the normal rotation) and a *Perspective* (lower = stronger) – all animatable and mappable to fields like any property, and kept when the switch is off. **Extrude** gives 3D shapes and pictures a solid edge that shows as they turn: *Depth* in pixels and a *Side colour* (fully transparent = a darker copy of the layer itself, so a logo keeps its colours on the edge). It is 3D per layer on a flat surface, not a 3D scene yet: children follow their parent flat, and the selection box in the viewer stays flat.
+- **Expressions and the pick whip (1.15.0):** every property can have a formula, like After Effects. In the timeline, **=** beside a property turns its expression on (the formula goes on the row under it), and the **@ pick whip** links it: drag it onto another layer's property (or onto the layer, for the same property) and it becomes `layer("Wheel").rot` – then add to it, e.g. `layer("Wheel").rot * -2`. The Inspector's *Expressions* section lists them and has *Link a property* for the same without dragging. A formula can use `value` (the keyframed value), `time` (seconds), `frame`, `layer("Name").x`, `self.y`, any data field from CasparCG or RFP Manager, `+ - * / ^`, `min max round clamp`, `sin cos` (degrees), `linear(time, 0, 2, 0, 100)`, `ease()`, `wiggle(2, 20)`, `loop()`, `pingpong()`, `random(0, 10)` and `valueAt(frame)`. Colours and a text layer's text can follow another layer too. Renaming a layer updates the formulas that read it; a formula with a mistake (or layers reading each other in a circle) falls back to the designed value. Formulas are worked out by CG Motion's own small calculator, not JavaScript, so templates stay safe on air.
 - **Paths (1.13.0):** a route or course that draws itself on – for cross-country, road races, cycling, a track walk-through or any line on a map. Layer > New path, or the **Path tool (P)**: click in the viewer to add points over a map or drone photo on a layer below (Enter finishes; drag a point to move it, Alt+click to remove it). **Import route…** reads a GPX track (Strava, Garmin), a KML from Google My Maps or a GeoJSON line: the shape is kept, the points thinned out, the distance shown, and a loop is closed. The line draws on over *Draws on* frames (or keyframe *Drawn to* / *From*), optionally with dashes, a glow and a head dot, over a wider *course* line in its own colour. **Sectors** colour parts of it with labels beside them (one per line: `0-35 #ff2d2d SECTOR 1`), on the outer side, slanted if you like; the labels come in as the line reaches them. A **live marker** (*At %*, -1 = off) with its own label shows where the leader is: map *Marker position*, *Marker label* and *Sectors* to fields and RFP Manager (or CasparCG) moves it on air.
 - **Motion paths (1.13.0):** any layer can ride along a path layer: Inspector > Motion path > *Ride along* picks the path, *Along %* is where it is on it (keyframe it, or *Animate 0 → 100 % from here* does it for you with an ease), and *Turn with the path* points it along the line (its own rotation adds to that). It moves at an even speed along the route, follows the path if you edit or re-import it, and *Along* can be mapped to a field to move it live – a runner icon on the course, a ball on its flight, a bus on its route.
 - **Running clocks (1.12.0):** a text layer whose key ends in `_text` (e.g. `clock_text`) runs by itself on air: it counts on from `clock_ms` while `clock_running` is 1 (down when `clock_dir` is -1), so a race or match clock keeps going smoothly between data updates. With `clock_digits` (1–3) it shows race time with decimals (`9.87`, `1:45.32`, as World Athletics show it), without it `mm:ss`. When only `clock_text` comes, the text is shown as sent.
