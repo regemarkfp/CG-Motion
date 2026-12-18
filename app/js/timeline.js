@@ -35,7 +35,7 @@ Timeline.setZoom = function (v) {
 };
 
 Timeline.rowProps = function (L) {
-  var basic = ['x', 'y', 'w', 'h', 'sx', 'sy', 'rot', 'op'], all = PROPS.transform.concat(App.typeProps(L), PROPS.mask, PROPS.fx);
+  var basic = ['x', 'y', 'w', 'h', 'sx', 'sy', 'rot', 'op'].concat(RT.is3d(L) ? ['z', 'rx', 'ry'] : []), all = PROPS.transform.concat(App.typeProps(L), PROPS.mask, PROPS.fx);
   return all.filter(function (n) { return (basic.indexOf(n) >= 0 && !((n === 'w' || n === 'h') && !App.isSized(L))) || !!L.a[n]; });
 };
 
@@ -63,6 +63,7 @@ Timeline.build = function () {
       '<span class="tw" data-act="twirl" title="Show properties">' + (exp ? '▾' : '▸') + '</span>' +
       '<span class="eye' + (L.visible === false ? '' : ' on') + '" data-act="eye" title="Visible"></span>' +
       '<span class="lock' + (L.locked ? ' on' : '') + '" data-act="lock" title="Lock"></span>' +
+      (L.type === 'null' ? '<span class="cube off"></span>' : '<span class="cube' + (RT.is3d(L) ? ' on' : '') + '" data-act="cube" title="3D layer: tilt (X / Y Rotation), depth (Position Z), perspective and extrude"><svg viewBox="0 0 12 12"><path d="M6 1 11 3.5v5L6 11 1 8.5v-5Zm0 0v0M1 3.5 6 6l5-2.5M6 6v5"/></svg></span>') +
       '<span class="chip t-' + L.type + '" title="' + TYPE_NAMES[L.type] + '"></span>' +
       '<span class="nm" title="Double-click to rename">' + esc(L.name) + (L.key ? ' <em>' + esc(L.key) + '</em>' : '') + (L.matte ? ' <em class="mt">matted</em>' : '') + '</span>' +
       '<select class="par" data-act="parent" title="Parent">' + opts + '</select></div>';
@@ -72,10 +73,12 @@ Timeline.build = function () {
     if (exp) {
       T.rowProps(L).forEach(function (n) {
         rows.push({ L: L, prop: n });
-        var an = !!L.a[n], v = App.val(L, n), onKey = an && !!App.keyAt(L, n, tcur);
+        var an = !!L.a[n], v = App.val(L, n), onKey = an && !!App.keyAt(L, n, tcur), hasEx = !!(L.ex && L.ex[n] != null);
         lh += '<div class="tl-row prop" data-id="' + L.id + '" data-prop="' + n + '">' +
           '<span class="sw' + (an ? ' on' : '') + '" data-act="sw" title="Toggle animation"></span>' +
-          '<span class="pn">' + LABELS[n] + '</span>' +
+          '<span class="pn">' + App.label(L, n) + '</span>' +
+          '<span class="exb' + (hasEx ? ' on' : '') + '" data-act="ex" title="Expression: a formula for this property (click to add or remove)">=</span>' +
+          '<span class="whip" data-act="whip" title="Pick whip: drag onto another layer\'s property to link this one to it">@</span>' +
           '<input class="pv" ' + (RT.COLOR_PROPS[n] ? 'type="text"' : 'type="number" step="any"') + ' value="' + esc(T.fmt(v)) + '">' +
           '<span class="nav" data-act="prev" title="Previous keyframe">‹</span>' +
           '<span class="kd' + (onKey ? ' on' : '') + '" data-act="key" title="Add or remove keyframe"></span>' +
@@ -86,6 +89,13 @@ Timeline.build = function () {
           ks += '<b class="kf' + cls + (App.selKeys.indexOf(k) >= 0 ? ' sel' : '') + '" data-k="' + i + '" style="left:' + (k.t * pxf) + 'px"></b>';
         });
         th += '<div class="tr-row prop" data-id="' + L.id + '" data-prop="' + n + '">' + ks + '</div>';
+        /* its expression, on the row under it (1.15.0) */
+        if (hasEx) {
+          rows.push({ L: L, ex: n });
+          var bad = String(L.ex[n]).trim() && !RT.exprOk(L.ex[n], n);
+          lh += '<div class="tl-row expr" data-id="' + L.id + '" data-prop="' + n + '"><span class="exl">=</span><input class="ex' + (bad ? ' bad' : '') + '" spellcheck="false" value="' + esc(L.ex[n]) + '" title="' + (bad ? 'This formula has a mistake: the designed value is used' : 'The formula: value, time, frame, layer(&quot;Name&quot;).prop, wiggle(f, a), loop(), linear(), data fields') + '"></div>';
+          th += '<div class="tr-row prop ex"></div>';
+        }
       });
     }
   });
@@ -180,6 +190,9 @@ Timeline.leftDown = function (e) {
   if (act === 'twirl') { App.ui.expanded[L.id] = !App.ui.expanded[L.id]; Timeline.build(); return; }
   if (act === 'eye') { L.visible = L.visible === false; App.commit(); return; }
   if (act === 'lock') { L.locked = !L.locked; App.commit(); return; }
+  if (act === 'ex') { App.toggleExpr(L, n); App.commit(); return; }
+  if (act === 'whip') { e.preventDefault(); Timeline.whip(L, n, e); return; }
+  if (act === 'cube') { L.is3d = !RT.is3d(L); App.commit(); if (window.Inspector) Inspector.build(); return; }
   if (act === 'sw') { App.toggleAnim(L, n); App.commit(); return; }
   if (act === 'key') { App.toggleKey(L, n); App.commit(); return; }
   if (act === 'prev' || act === 'next') {
@@ -221,6 +234,7 @@ Timeline.leftChange = function (e) {
   var L = App.layer(row.dataset.id), n = row.dataset.prop;
   if (!L) return;
   if (e.target.dataset.act === 'parent') { Inspector.setParent(L, e.target.value); App.commit(); return; }
+  if (e.target.classList.contains('ex')) { App.setExpr(L, n, e.target.value); App.commit(); return; }
   if (e.target.classList.contains('pv')) {
     var v = e.target.value;
     if (RT.COLOR_PROPS[n]) { if (!/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(v)) return; if (v.length === 7) v += 'ff'; }
@@ -364,4 +378,31 @@ Timeline.jumpKey = function (dir) {
   if (dir < 0) ts.forEach(function (k) { if (k < t) target = k; });
   else for (var i = ts.length - 1; i >= 0; i--) if (ts[i] > t) target = ts[i];
   if (target != null) App.setTime(target);
+};
+
+/* ---------- the pick whip (1.15.0): drag from a property to another layer's property (or the layer, for the same
+   property) and this property follows it: its expression becomes layer("Name").prop ---------- */
+Timeline.whip = function (L, n, e) {
+  var line = h('div', { class: 'whip-line' }), x0 = e.clientX, y0 = e.clientY, target = null, d = UI.doc;
+  d.body.appendChild(line);
+  var hl = null;
+  dragLoop(function (ev) {
+    var dx = ev.clientX - x0, dy = ev.clientY - y0, len = Math.sqrt(dx * dx + dy * dy), ang = Math.atan2(dy, dx) * 180 / Math.PI;
+    line.style.cssText = 'left:' + x0 + 'px;top:' + y0 + 'px;width:' + len + 'px;transform:rotate(' + ang + 'deg)';
+    var el = d.elementFromPoint(ev.clientX, ev.clientY), row = el && el.closest && el.closest('.tl-row');
+    target = null;
+    if (row && (row.classList.contains('prop') || row.classList.contains('layer')) && row.dataset.id !== L.id) target = { id: row.dataset.id, prop: row.dataset.prop || n };
+    else if (row && row.classList.contains('prop') && row.dataset.id === L.id && row.dataset.prop !== n) target = { id: L.id, prop: row.dataset.prop };
+    if (hl !== row) { if (hl) hl.classList.remove('whip-to'); hl = target ? row : null; if (hl) hl.classList.add('whip-to'); }
+  }, function () {
+    if (line.parentNode) line.parentNode.removeChild(line);
+    if (hl) hl.classList.remove('whip-to');
+    if (!target) return;
+    var T = App.layer(target.id);
+    if (!T) return;
+    App.setExpr(L, n, App.refExpr(T, L, target.prop));
+    App.ui.expanded[L.id] = true;
+    App.commit();
+    UI.status(L.name + ' ' + App.label(L, n) + ' now follows ' + T.name + ' ' + App.label(T, target.prop) + '. Change the formula under it to scale or offset it (e.g. * 0.5 + 100).');
+  });
 };

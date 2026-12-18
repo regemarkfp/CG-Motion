@@ -24,6 +24,10 @@ contextBridge.exposeInMainWorld('cgNative', {
   downloadUpdate: (o) => ipcRenderer.invoke('downloadUpdate', o),
   installUpdate: () => ipcRenderer.invoke('installUpdate'),
   onUpdateProgress: (fn) => { ipcRenderer.removeAllListeners('updateProgress'); ipcRenderer.on('updateProgress', (e, p) => fn(p)); },
+  onMcpCall: (fn) => { ipcRenderer.removeAllListeners('mcpCall'); ipcRenderer.on('mcpCall', (e, o) => fn(o)); },
+  mcpResult: (id, r) => ipcRenderer.send('mcpResult', id, r),
+  mcpInfo: () => ipcRenderer.invoke('mcpInfo'),
+  mcpSet: (o) => ipcRenderer.invoke('mcpSet', o),
   platform: process.platform,
   arch: process.arch,
   reportError: (m) => ipcRenderer.send('rendererError', String(m).slice(0, 2000))

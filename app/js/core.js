@@ -33,13 +33,14 @@ function natCmp(a, b) { return a.localeCompare(b, undefined, { numeric: true, se
 function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 
 var PROPS = {
-  transform: ['x', 'y', 'ax', 'ay', 'sx', 'sy', 'rot', 'skx', 'sky', 'op'],
+  transform: ['x', 'y', 'z', 'ax', 'ay', 'sx', 'sy', 'rx', 'ry', 'rot', 'skx', 'sky', 'op', 'persp'],
   text: ['fontSize', 'tracking', 'lineHeight', 'color', 'w', 'h', 'bg', 'radius', 'stroke', 'strokeW'],
   shape: ['w', 'h', 'radius', 'fill', 'fill2', 'gradAngle', 'stroke', 'strokeW'],
   image: ['w', 'h'], sequence: ['w', 'h'], lottie: ['w', 'h'], comp: [], 'null': [],
   table: ['w', 'h', 'fontSize', 'color', 'fill', 'fill2', 'bg', 'stroke', 'strokeW'],
   chart: ['w', 'h', 'prog', 'fontSize', 'color', 'bg', 'strokeW'],
   crawl: ['w', 'h', 'fontSize', 'tracking', 'color', 'bg'],
+  path: ['w', 'h', 'prog', 'trim', 'strokeW', 'color', 'bg', 'fill', 'fontSize', 'marker'],
   mask: ['mx', 'my', 'mw', 'mh', 'mr'],
   fx: ['blur', 'bright', 'contrast', 'sat', 'hue', 'shX', 'shY', 'shBlur', 'shColor', 'texOp', 'texX', 'texY', 'texSc', 'texRot', 'texBr', 'texCt', 'texBlur', 'texHue', 'texSat']
 };
@@ -48,10 +49,11 @@ var LABELS = {
   fontSize: 'Font size', tracking: 'Letter spacing', lineHeight: 'Line height', color: 'Text colour',
   w: 'Width', h: 'Height', radius: 'Corner radius', bg: 'Box colour', fill: 'Fill', fill2: 'Fill 2', gradAngle: 'Gradient angle', stroke: 'Stroke', strokeW: 'Stroke width',
   prog: 'Progress', texOp: 'Texture opacity', texX: 'Texture offset X', texY: 'Texture offset Y', texSc: 'Texture zoom', texRot: 'Texture turn', texBr: 'Texture brightness', texCt: 'Texture contrast', texBlur: 'Texture soften', texHue: 'Texture hue', texSat: 'Texture saturation', mx: 'Mask X', my: 'Mask Y', mw: 'Mask width', mh: 'Mask height', mr: 'Mask radius',
+  trim: 'Start trim', marker: 'Marker position', along: 'Along path', rx: 'X Rotation', ry: 'Y Rotation', z: 'Position Z', persp: 'Perspective', ext: 'Extrude depth', extColor: 'Extrude colour',
   barVal: 'Bar value', barVal2: 'Bar value 2', barMax: 'Bar maximum', slant: 'Slant',
   blur: 'Blur', bright: 'Brightness', contrast: 'Contrast', sat: 'Saturation', hue: 'Hue', shX: 'Shadow X', shY: 'Shadow Y', shBlur: 'Shadow blur', shColor: 'Shadow colour'
 };
-var TYPE_NAMES = { text: 'Text', shape: 'Shape', image: 'Image', sequence: 'Sequence', lottie: 'Lottie', comp: 'Comp', 'null': 'Null', table: 'Table', chart: 'Chart', crawl: 'Crawl' };
+var TYPE_NAMES = { text: 'Text', shape: 'Shape', image: 'Image', sequence: 'Sequence', lottie: 'Lottie', comp: 'Comp', 'null': 'Null', table: 'Table', chart: 'Chart', crawl: 'Crawl', path: 'Path' };
 
 var App = {
   project: null, compId: null, time: 0, sel: [], selKeys: [], tool: 'select', playing: false,
@@ -59,6 +61,8 @@ var App = {
   ui: { expanded: {}, pxf: 6, guides: false, seqWebp: 0.9 }
 };
 
+/* a property's name for this layer: a 3D layer's rotation is its Z Rotation (1.14.0) */
+App.label = function (L, n) { return n === 'rot' && L && RT.is3d(L) ? 'Z Rotation' : LABELS[n]; };
 App.on = function (ev, fn) { (App.listeners[ev] = App.listeners[ev] || []).push(fn); };
 App.emit = function (ev, arg) { (App.listeners[ev] || []).forEach(function (fn) { fn(arg); }); };
 
@@ -127,11 +131,30 @@ App.keyFromName = function (n) { var k = String(n || '').trim().replace(/\s+/g, 
 /* rename a layer; a field that still carries the layer's name (as imported or made) follows the new name */
 App.renameLayer = function (L, name) {
   var old = L.name; L.name = name;
+  /* expressions that read this layer follow its new name (1.15.0) */
+  if (old && name && old !== name) App.project.comps.forEach(function (c) { c.layers.forEach(function (x) {
+    for (var k in (x.ex || {})) x.ex[k] = String(x.ex[k]).split('layer("' + old + '")').join('layer("' + String(name).replace(/"/g, '') + '")');
+  }); });
   if (L.key && name && (L.key === old || L.key === App.keyFromName(old) || /^(field\d*|f\d+)$/i.test(L.key))) {
     var k = App.keyFromName(name);
     if (k && k !== L.key) { L.key = k; return k; }
   }
   return null;
+};
+/* expressions (1.15.0): a formula per property (L.ex[prop]); '' = on but empty, removed = off */
+App.setExpr = function (L, prop, src) {
+  L.ex = L.ex || {};
+  if (src == null) delete L.ex[prop]; else L.ex[prop] = String(src);
+  if (!Object.keys(L.ex).length) delete L.ex;
+};
+App.toggleExpr = function (L, prop) { App.setExpr(L, prop, L.ex && L.ex[prop] != null ? null : 'value'); };
+/* what the pick whip writes: the other layer's property (self.prop for this layer's own) */
+App.refExpr = function (T, L, prop) { return (T === L ? 'self' : 'layer("' + String(T.name).replace(/"/g, '') + '")') + '.' + prop; };
+/* the properties of a layer that can have an expression */
+App.exprProps = function (L) {
+  var l = PROPS.transform.concat(App.typeProps(L), PROPS.mask, PROPS.fx);
+  if (L.type === 'text') l = ['text'].concat(l);
+  return l;
 };
 App.layer = function (id) {
   var ls = App.comp().layers;
@@ -254,13 +277,15 @@ App.freeKey = function (base) {
 /* the animatable properties of a layer's type (a bar graph has its value, maximum, slant and track as well) */
 App.typeProps = function (L) {
   var l = (PROPS[L.type] || []).slice();
+  if (L.type === 'shape' || L.type === 'image') l = l.concat(['ext', 'extColor']);   /* extrusion (1.14.0) */
+  if (L.follow) l.push('along');   /* riding a motion path (1.13.0) */
   if (L.type === 'shape' && L.shape === 'bar') l = l.filter(function (n) { return n !== 'gradAngle'; }).concat(['barVal', 'barVal2', 'barMax', 'slant', 'prog', 'bg']);
   return l;
 };
 /* everything on a layer that can be mapped to a CasparCG field: [property, label, kind] */
 App.bindable = function (L) {
   var out = [{ k: 'visible', label: 'Visible (on/off)', kind: 'toggle' }];
-  PROPS.transform.concat(App.typeProps(L)).forEach(function (n) { out.push({ k: n, label: LABELS[n], kind: RT.COLOR_PROPS[n] ? 'colour' : 'number' }); });
+  PROPS.transform.concat(App.typeProps(L)).forEach(function (n) { out.push({ k: n, label: App.label(L, n), kind: RT.COLOR_PROPS[n] ? 'colour' : 'number' }); });
   var extra = {
     text: [['font', 'Font name', 'text'], ['weight', 'Font weight', 'text'], ['align', 'Align (left/center/right)', 'text'], ['italic', 'Italic (on/off)', 'toggle'], ['upper', 'Uppercase (on/off)', 'toggle'], ['maxW', 'Fit width', 'number'], ['wrapW', 'Wrap width', 'number'], ['padL', 'Margin left', 'number'], ['padR', 'Margin right', 'number'], ['padT', 'Margin top', 'number'], ['padB', 'Margin bottom', 'number']],
     shape: [['shape', 'Shape (rect/ellipse)', 'text'], ['gradient', 'Gradient (on/off)', 'toggle']],
@@ -269,7 +294,8 @@ App.bindable = function (L) {
     lottie: [['loop', 'Playback (hold/loop)', 'text'], ['speed', 'Speed', 'number'], ['freeRun', 'Keep running (on/off)', 'toggle']],
     table: [['rows', 'Table data', 'text'], ['header', 'Header row (on/off)', 'toggle'], ['firstBold', 'First column bold (on/off)', 'toggle'], ['cols', 'Column widths', 'text'], ['aligns', 'Column alignment', 'text']],
     chart: [['data', 'Chart data', 'text'], ['chart', 'Chart type (line/bar/hbar/dual/pie/donut)', 'text'], ['ymax', 'Scale maximum', 'number'], ['colors', 'Series colours', 'text'], ['suffix', 'Value suffix (e.g. %)', 'text'], ['legend', 'Legend (on/off)', 'toggle'], ['cumul', 'Running total (on/off)', 'toggle'], ['xStart', 'First label number', 'number']],
-    crawl: [['text', 'Crawl text', 'text'], ['speed', 'Speed (px per second)', 'number'], ['sepText', 'Separator', 'text']]
+    crawl: [['text', 'Crawl text', 'text'], ['speed', 'Speed (px per second)', 'number'], ['sepText', 'Separator', 'text']],
+    path: [['sectors', 'Sectors (one per line: 0-35 #ff2d2d SECTOR 1)', 'text'], ['markerText', 'Marker label', 'text'], ['labels', 'Sector labels (on/off)', 'toggle'], ['anim', 'Draws on over (frames)', 'number']]
   }[L.type] || [];
   extra.forEach(function (e) { out.push({ k: e[0], label: e[1], kind: e[2] }); });
   if (L.type !== 'null' && L.type !== 'sequence') [['tex.on', 'Texture on/off', 'toggle'], ['tex.kind', 'Texture type (grain/paper/brushed/carbon/scan/lines/grid/dots/hex/halftone/gradient/radial/rays/rings/vignette/gloss/shine/image)', 'text'], ['tex.src', 'Texture picture (path or URL)', 'text'], ['tex.blend', 'Texture blend (overlay/soft-light/multiply/screen/normal)', 'text'],
@@ -335,6 +361,16 @@ App.newLayer = function (type, extra) {
     L.shape = 'rect'; L.gradient = false;
     L.p.w = 400; L.p.h = 200; L.p.ax = 200; L.p.ay = 100; L.p.fill = '#00ff83ff';
   } else if (type === 'null') { L.p.ax = 50; L.p.ay = 50; }
+  else if (type === 'path') {
+    /* a path (1.13.0): a box over the whole composition with the route's points in it (0-1 of the box) */
+    var fam3 = 'Arial', as3 = App.project.assets, k3;
+    for (k3 in as3) if (as3[k3].type === 'font') { fam3 = as3[k3].family; break; }
+    L.font = fam3; L.weight = 700; L.smooth = true; L.closed = false; L.labels = true; L.head = 'dot'; L.anim = 60; L.labelSide = 'auto';
+    L.pts = [[0.2, 0.7], [0.32, 0.38], [0.5, 0.3], [0.68, 0.42], [0.8, 0.28]];
+    L.sectors = '';
+    L.p.x = 0; L.p.y = 0; L.p.ax = 0; L.p.ay = 0; L.p.w = c.w; L.p.h = c.h;
+    L.p.strokeW = 8; L.p.color = '#00ff82ff'; L.p.bg = '#ffffff33'; L.p.fill = '#ffffffff'; L.p.fontSize = 22;
+  }
   else if (type === 'table' || type === 'chart' || type === 'crawl') {
     var fam2 = 'Arial', as2 = App.project.assets, k2;
     for (k2 in as2) if (as2[k2].type === 'font') { fam2 = as2[k2].family; break; }
@@ -395,6 +431,7 @@ App.deleteLayers = function (ids) {
   c.layers.forEach(function (L) {
     if (ids.indexOf(L.parent) >= 0) L.parent = '';
     if (ids.indexOf(L.matte) >= 0) L.matte = '';
+    if (L.follow && ids.indexOf(L.follow) >= 0) L.follow = '';   /* its motion path is gone */
     if (L.matteMore) L.matteMore = L.matteMore.filter(function (m) { return ids.indexOf(m.id) < 0; });
     if (L.tex && L.tex.masks) L.tex.masks = L.tex.masks.filter(function (m) { return ids.indexOf(m.id) < 0; });
   });
@@ -480,10 +517,10 @@ App.precompose = function () {
     if (!name) return null;
     var ids = sel.map(function (L) { return L.id; });
     var nc = { id: uid('c'), name: name, w: c.w, h: c.h, fps: c.fps, duration: c.duration, bg: c.bg, layers: sel, markers: [] };
-    sel.forEach(function (L) { if (ids.indexOf(L.parent) < 0) L.parent = ''; if (ids.indexOf(L.matte) < 0) L.matte = ''; });
+    sel.forEach(function (L) { if (ids.indexOf(L.parent) < 0) L.parent = ''; if (ids.indexOf(L.matte) < 0) L.matte = ''; if (L.follow && ids.indexOf(L.follow) < 0) L.follow = ''; });
     var at = c.layers.indexOf(sel[0]);
     c.layers = c.layers.filter(function (L) { return ids.indexOf(L.id) < 0; });
-    c.layers.forEach(function (L) { if (ids.indexOf(L.parent) >= 0) L.parent = ''; if (ids.indexOf(L.matte) >= 0) L.matte = ''; });
+    c.layers.forEach(function (L) { if (ids.indexOf(L.parent) >= 0) L.parent = ''; if (ids.indexOf(L.matte) >= 0) L.matte = ''; if (L.follow && ids.indexOf(L.follow) >= 0) L.follow = ''; });
     App.project.comps.push(nc);
     var CL = App.newLayer('comp', { comp: nc.id, name: name, triggered: false, p: { ax: c.w / 2, ay: c.h / 2 } });
     c.layers.splice(Math.min(at, c.layers.length), 0, CL);

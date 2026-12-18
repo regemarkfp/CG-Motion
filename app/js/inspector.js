@@ -425,10 +425,24 @@ Inspector.build = function () {
       App.commit();
     } }));
   }); });
+  /* a 3D layer (its switch here, or the cube in the timeline) gets Position Z and X / Y / Z Rotation, like After Effects */
+  var l3 = L.type !== 'null' && RT.is3d(L);
   section('Transform', [
-    grid([num('x', 'X'), num('y', 'Y'), num('sx', 'Scale X'), num('sy', 'Scale Y'), num('rot', 'Rotation'), num('op', 'Opacity', { min: 0, max: 100 }), num('skx', 'Skew X', { min: -89, max: 89 }), num('sky', 'Skew Y', { min: -89, max: 89 }), num('ax', 'Anchor X'), num('ay', 'Anchor Y')]),
+    L.type === 'null' ? null : full([attr('3D layer', 'check', function () { return RT.is3d(L); }, function (v) { each(function (x) { x.is3d = !!v; }); setTimeout(function () { Inspector.build(); Timeline.build(); }, 0); })]),
+    l3 ? grid([num('x', 'X'), num('y', 'Y'), num('z', 'Z'), num('op', 'Opacity', { min: 0, max: 100 }),
+      num('rx', 'Rot X', { step: 0.5 }), num('ry', 'Rot Y', { step: 0.5 }), num('rot', 'Rot Z', { step: 0.5 }), num('persp', 'Persp.', { min: 50, step: 10 }),
+      num('sx', 'Scale X'), num('sy', 'Scale Y'), num('skx', 'Skew X', { min: -89, max: 89 }), num('sky', 'Skew Y', { min: -89, max: 89 }), num('ax', 'Anchor X'), num('ay', 'Anchor Y')])
+    : grid([num('x', 'X'), num('y', 'Y'), num('sx', 'Scale X'), num('sy', 'Scale Y'), num('rot', 'Rotation'), num('op', 'Opacity', { min: 0, max: 100 }), num('skx', 'Skew X', { min: -89, max: 89 }), num('sky', 'Skew Y', { min: -89, max: 89 }), num('ax', 'Anchor X'), num('ay', 'Anchor Y')]),
     h('div', { class: 'full arow' }, [h('span', { class: 'lbl', text: 'Anchor preset' }), anchorGrid])
   ]);
+  /* extrusion (1.14.0) for 3D shapes and pictures */
+  if (l3 && (L.type === 'shape' || L.type === 'image')) {
+    section('Extrude', [
+      grid([num('ext', 'Depth', { min: 0 })]),
+      full([color('extColor', 'Side colour')]),
+      h('p', { class: 'hint', text: 'A solid edge behind the shape or picture that shows as it turns (Side colour fully transparent = a darker copy of the layer). Lower Perspective = stronger 3D. Children follow the layer flat, not tilted (full 3D comes later).' })
+    ]);
+  }
 
   if (L.type === 'text') {
     var fonts = [];
@@ -463,6 +477,8 @@ Inspector.build = function () {
       (L.box && L.boxWrap !== false) ? full([la('fitBox', 'Shrink the text until every line fits the box', 'check')]) : null,
       full([attr('Line break code', 'text', function () { return L.lineBreak == null ? '\\n' : L.lineBreak; }, function (v) { each(function (x) { x.lineBreak = v; }); }, { placeholder: 'none' })]),
       h('p', { class: 'hint', text: 'Type Enter in the text, or send the line break code in the CasparCG field (\\n by default), to start a new line.' }),
+      full([attr('Formatting tags in the text (<b> <i> <u> <s> <sup> <sub> <br> <color=#…> <size=…> <case=…>)', 'check', function () { return L.tags !== false; }, function (v) { each(function (x) { x.tags = v; }); })]),
+      h('p', { class: 'hint', text: 'Send <i>Ruan</i> <b>Osborne</b> from CasparCG, OGraf or RFP Manager and it shows as italic and bold. Only these tags work; anything else is shown as text.' }),
       L.box ? full([attr('Scale resizes the box (text keeps its size)', 'check', function () { return L.boxScale !== false; }, function (v) { each(function (x) { x.boxScale = v; }); })]) : null,
       L.box ? h('p', { class: 'hint', text: 'Drag the handles in the viewer to resize the box; the text keeps its size and is aligned inside it (Align and Vertical). Margins below are the inner padding.' }) : null,
       L.box ? null : grid([la('maxW', 'Fit width', 'number'), la('wrapW', 'Wrap width', 'number')]),
@@ -474,6 +490,113 @@ Inspector.build = function () {
       grid([la('padL', 'Left', 'number'), la('padR', 'Right', 'number'), la('padT', 'Top', 'number'), la('padB', 'Bottom', 'number')]),
       Inspector.stylesEditor(L, each, attr, fonts),
       L.box ? null : h('p', { class: 'hint', text: 'Fit width: long text is squeezed to stay inside this many pixels (0 = off). Wrap width: text wraps onto new lines instead.' })
+    ]);
+  }
+  /* expressions (1.15.0, After Effects style): a formula per property; the pick whip (@ in the timeline) or Link to here
+     writes layer("Name").prop */
+  if (layers.length === 1) {
+    var exList = Object.keys(L.ex || {}), xprops = App.exprProps(L), others = App.comp().layers.filter(function (x) { return x.id !== L.id; });
+    var linkP = h('select'), linkL = h('select'), linkTP = h('select');
+    xprops.forEach(function (n) { linkP.appendChild(h('option', { value: n, text: n === 'text' ? 'Text' : App.label(L, n) })); });
+    linkL.appendChild(h('option', { value: L.id, text: '(this layer)' }));
+    others.forEach(function (x) { linkL.appendChild(h('option', { value: x.id, text: x.name })); });
+    var fillTP = function () {
+      var T = App.layer(linkL.value) || L, cur = linkTP.value || linkP.value;
+      linkTP.innerHTML = '';
+      App.exprProps(T).forEach(function (n) { linkTP.appendChild(h('option', { value: n, text: n === 'text' ? 'Text' : App.label(T, n) })); });
+      linkTP.value = App.exprProps(T).indexOf(cur) >= 0 ? cur : (App.exprProps(T).indexOf(linkP.value) >= 0 ? linkP.value : App.exprProps(T)[0]);
+    };
+    linkL.addEventListener('change', fillTP); linkP.addEventListener('change', fillTP);
+    if (others.length) linkL.value = others[0].id;
+    fillTP();
+    section('Expressions', exList.map(function (n) {
+      var ok = !String(L.ex[n]).trim() || RT.exprOk(L.ex[n], n);
+      return h('div', { class: 'full' }, [
+        attr((n === 'text' ? 'Text' : App.label(L, n)) + (ok ? '' : '  (mistake: the designed value is used)'), 'textarea', function () { return L.ex[n]; }, function (v) { App.setExpr(L, n, v); }),
+        h('div', { class: 'pbar' }, [h('button', { text: 'Remove', onclick: function () { App.setExpr(L, n, null); App.commit(); Inspector.build(); } })])]);
+    }).concat([
+      h('div', { class: 'sub', text: 'Link a property (pick whip)' }),
+      grid([h('div', { class: 'f' }, [h('label', { text: 'This' }), linkP]), h('div', { class: 'f' }, [h('label', { text: 'follows' }), linkL])]),
+      grid([h('div', { class: 'f' }, [h('label', { text: 'its' }), linkTP]),
+        h('div', { class: 'f' }, [h('button', { class: 'primary', text: 'Link', onclick: function () { var T = App.layer(linkL.value) || L; App.setExpr(L, linkP.value, App.refExpr(T, L, linkTP.value)); App.commit(); Inspector.build(); } }),
+          h('button', { text: 'Formula', title: 'An empty formula for this property', onclick: function () { if (!(L.ex && L.ex[linkP.value] != null)) App.setExpr(L, linkP.value, 'value'); App.commit(); Inspector.build(); } })])]),
+      h('p', { class: 'hint', text: 'Or drag the @ of a property in the timeline onto another layer\'s property. A formula can use value (the keyframed value), time (seconds), frame, layer("Name").x, self.y, any data field, + - * / ^, min max round clamp sin cos linear(time, 0, 2, 0, 100) ease(), and wiggle(2, 20), loop(), pingpong(), random(0, 10), valueAt(frame). E.g. layer("Bar").rot * -1, or value + sin(time * 90) * 20.' })
+    ]));
+  }
+  /* a motion path (1.13.0): this layer rides along a path layer of the same composition */
+  var pathLayers = App.comp().layers.filter(function (x) { return x.type === 'path' && x.id !== L.id; });
+  if (layers.length === 1 && L.type !== 'path' && (pathLayers.length || L.follow)) {
+    section('Motion path', [
+      full([attr('Ride along', 'select', function () { return L.follow || ''; }, function (v) {
+        each(function (x) { x.follow = v; if (v && !x.a.along && x.p.along == null) x.p.along = 0; });
+        setTimeout(function () { Inspector.build(); Stage.render(); }, 0);
+      }, { options: [['', 'No path (own position)']].concat(pathLayers.map(function (x) { return [x.id, x.name]; })) })]),
+      L.follow ? grid([num('along', 'Along %', { min: 0, max: 100, step: 0.5 }), la('orient', 'Turn with the path', 'check')]) : null,
+      L.follow ? grid([attr('Frames to ride it', 'number', function () { return App.ui.alongFrames || 100; }, function (v) { App.ui.alongFrames = Math.max(1, Math.round(v)); })]) : null,
+      L.follow ? h('div', { class: 'pbar' }, [
+        h('button', { text: 'Animate 0 → 100 % from here', title: 'Keyframes Along from the current frame to the end of the path over the frames below (ease in and out)', onclick: function () {
+          var n = Math.max(1, +(App.ui.alongFrames || 100)), t0 = Math.round(App.time);
+          each(function (x) { x.a.along = [{ t: t0, v: 0, e: { type: 'preset', id: 'e_smooth' } }, { t: t0 + n, v: 100, e: { type: 'linear' } }]; });
+          App.commit(); Inspector.build();
+        } })]) : null,
+      L.follow ? h('p', { class: 'hint', text: 'The layer\'s own position is not used while it rides a path; its anchor sits on the line. Rotation adds to the path\'s direction. Map Along to a field to move it live (a runner\'s position, the ball, a bus on its route).' }) : null
+    ]);
+  }
+  /* a path (1.13.0): a course or route that draws itself on, in coloured sectors with labels */
+  if (L.type === 'path') {
+    var pfl = Inspector.fontList(L), npts = (L.pts || []).length;
+    var ptsText = function () { var it0 = Stage.item(L.id), w0 = it0 ? it0.w : App.val(L, 'w'), h0 = it0 ? it0.h : App.val(L, 'h'); return (L.pts || []).map(function (q) { return Math.round(q[0] * w0) + ', ' + Math.round(q[1] * h0); }).join('\n'); };
+    var setPts = function (v) {
+      var it0 = Stage.item(L.id), w0 = (it0 ? it0.w : App.val(L, 'w')) || 1, h0 = (it0 ? it0.h : App.val(L, 'h')) || 1;
+      L.pts = String(v).split('\n').map(function (ln) { var m = /(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)/.exec(ln); return m ? [Math.round(+m[1] / w0 * 10000) / 10000, Math.round(+m[2] / h0 * 10000) / 10000] : null; }).filter(Boolean);
+    };
+    var fileIn = h('input', { type: 'file', accept: '.gpx,.kml,.geojson,.json,application/gpx+xml', style: 'display:none' });
+    fileIn.addEventListener('change', function () {
+      var f = fileIn.files && fileIn.files[0];
+      if (!f) return;
+      var rd = new FileReader();
+      rd.onload = function () {
+        var r = RT.routeFromGeo(String(rd.result || ''), 300), c0 = App.comp();
+        if (!r) { UI.status('No route found in ' + f.name + ' (a GPX track or route, KML coordinates or a GeoJSON line).'); return; }
+        /* the box keeps the map's shape, as big as fits in 80% of the composition, in the middle */
+        var bw = c0.w * 0.8, bh = bw / r.aspect;
+        if (bh > c0.h * 0.8) { bh = c0.h * 0.8; bw = bh * r.aspect; }
+        L.pts = r.pts; L.km = r.km; L.closed = !!r.loop; L.routeName = f.name;
+        L.a.w && delete L.a.w; L.a.h && delete L.a.h;
+        L.p.w = Math.round(bw); L.p.h = Math.round(bh); L.p.ax = 0; L.p.ay = 0; L.p.x = Math.round((c0.w - bw) / 2); L.p.y = Math.round((c0.h - bh) / 2);
+        App.commit(); Inspector.build();
+        UI.status('Route from ' + f.name + ': ' + r.km.toFixed(2) + ' km, ' + r.pts.length + ' points' + (r.loop ? ' (a loop)' : '') + '.');
+      };
+      rd.readAsText(f);
+      fileIn.value = '';
+    });
+    section('Path', [
+      h('div', { class: 'pbar' }, [
+        h('button', { class: App.tool === 'pen' ? 'primary' : '', text: App.tool === 'pen' ? 'Adding points… (Enter = done)' : 'Add points in the viewer (P)', onclick: function () { Main.setTool(App.tool === 'pen' ? 'select' : 'pen'); Inspector.build(); Stage.render(); } }),
+        h('button', { text: 'Import route…', title: 'A GPX track (Strava, Garmin), a KML from Google My Maps or a GeoJSON line', onclick: function () { fileIn.click(); } }), fileIn,
+        h('button', { text: 'Reverse', title: 'Run the route the other way', onclick: function () { L.pts = (L.pts || []).slice().reverse(); App.commit(); Inspector.build(); } }),
+        h('button', { text: 'Clear', onclick: function () { L.pts = []; App.commit(); Inspector.build(); } })]),
+      h('p', { class: 'hint', text: npts + ' point' + (npts === 1 ? '' : 's') + (L.km ? ' · ' + L.km.toFixed(2) + ' km' + (L.routeName ? ' (' + L.routeName + ')' : '') : '') + '. Drag a point in the viewer to move it, Alt+click to remove it. Trace a course over a map or a drone photo on a layer below.' }),
+      full([attr('Points (x, y in the box, one per line)', 'textarea', ptsText, setPts)]),
+      grid([la('smooth', 'Smooth curves', 'check'), la('closed', 'Closed loop', 'check')]),
+      h('div', { class: 'sub', text: 'Line' }),
+      grid([num('strokeW', 'Width', { min: 0.5 }), la('dash', 'Dashes', 'text', { placeholder: 'e.g. 14 10' }), la('glow', 'Glow', 'number', { placeholder: '0' })]),
+      full([color('color', 'Line')]),
+      full([color('bg', 'Course under it')]),
+      grid([la('baseW', 'Course wider by', 'number', { placeholder: '6' })]),
+      h('div', { class: 'sub', text: 'Sectors' }),
+      full([la('sectors', 'One per line', 'textarea')]),
+      h('p', { class: 'hint', text: 'From-to in % of the route, a colour and a label: "0-35 #ff2d2d SECTOR 1". Empty = one colour. Map the Sectors to a field (Mapping) to set them from RFP Manager.' }),
+      grid([la('labels', 'Labels', 'check'), la('labelSide', 'Side', 'select', { options: [['auto', 'Outside'], ['left', 'Left'], ['right', 'Right']] }), la('labelOff', 'Distance', 'number', { placeholder: '14' }), la('labelSlant', 'Slant °', 'number', { placeholder: '0' })]),
+      full([la('font', 'Font', 'select', { options: pfl.map(function (f) { return [f, f]; }) })]),
+      grid([la('weight', 'Weight', 'select', { options: [[400, 'Regular'], [500, 'Medium'], [600, 'Semi-bold'], [700, 'Bold'], [900, 'Black']] }), num('fontSize', 'Size', { min: 1 })]),
+      h('div', { class: 'sub', text: 'Drawing on' }),
+      grid([la('anim', 'Over (frames)', 'number', { placeholder: '0 = off' }), num('prog', 'Drawn to %', { min: 0, max: 100 }), num('trim', 'From %', { min: 0, max: 100 })]),
+      grid([la('head', 'Head', 'select', { options: [['none', 'None'], ['dot', 'Dot'], ['ring', 'Ring']] })]),
+      full([color('fill', 'Head and marker')]),
+      h('div', { class: 'sub', text: 'Live marker' }),
+      grid([num('marker', 'At %', { min: -1, max: 100 }), la('markerText', 'Label', 'text', { placeholder: 'LEADER' })]),
+      h('p', { class: 'hint', text: 'The line draws on from the In frame over this many frames, or keyframe Drawn to yourself. The marker shows where the leader is (-1 = off): map it to a field to move it live.' })
     ]);
   }
   if ((L.type === 'table' || L.type === 'chart' || L.type === 'crawl') && layers.length === 1) {

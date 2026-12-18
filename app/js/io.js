@@ -92,7 +92,14 @@ IO.fontsUsed = function (project) {
   var want = {}, out = [];
   project.comps.forEach(function (c) { c.layers.forEach(function (L) {
     function add(fam, w, it) { if (!fam) return; var k = fam.toLowerCase() + '|' + (+w || 400) + '|' + (it ? 1 : 0); if (!want[k]) { want[k] = 1; out.push({ family: fam, weight: +w || 400, italic: !!it }); } }
-    if (L.type === 'text' || L.type === 'table' || L.type === 'chart' || L.type === 'crawl') add(L.font, L.weight, L.italic);
+    if (L.type === 'text' || L.type === 'table' || L.type === 'chart' || L.type === 'crawl' || L.type === 'path') add(L.font, L.weight, L.italic);
+    /* formatting tags (1.10.0): bold and italic faces travel too when the text or the test data uses <b> / <i> */
+    if ((L.type === 'text' || L.type === 'table' || L.type === 'crawl') && L.tags !== false) {
+      var said = String(L.text || '') + ' ' + (L.key && project.sample ? String(project.sample[L.key] || '') : '');
+      var bw = (+L.weight || 400) >= 600 ? 900 : 700;
+      if (/<(b|strong)>/i.test(said)) add(L.font, bw, L.italic);
+      if (/<(i|em)>/i.test(said)) { add(L.font, L.weight, true); if (/<(b|strong)>/i.test(said)) add(L.font, bw, true); }
+    }
     ((L.styles && L.styles.segs) || []).forEach(function (sg) { if (sg && (sg.font || sg.weight || sg.italic)) add(sg.font || L.font, sg.weight || L.weight, sg.italic === '' ? L.italic : sg.italic); });
   }); });
   return out;
@@ -366,7 +373,7 @@ IO.exportProject = function (compId) {
   comps.forEach(function (c) { c.layers.forEach(function (L) {
     ids[L.id] = 1;
     if (L.asset && p.assets[L.asset]) assets[L.asset] = p.assets[L.asset];
-    if (L.type === 'text' || L.type === 'table' || L.type === 'chart' || L.type === 'crawl') { fonts[L.font] = 1; if (L.split && L.split.on && L.split.font) fonts[L.split.font] = 1; if (L.bind && L.bind.font) allFonts = true; }
+    if (L.type === 'text' || L.type === 'table' || L.type === 'chart' || L.type === 'crawl' || L.type === 'path') { fonts[L.font] = 1; if (L.split && L.split.on && L.split.font) fonts[L.split.font] = 1; if (L.bind && L.bind.font) allFonts = true; }
     if (L.styles && L.styles.on) (L.styles.segs || []).forEach(function (sg) { if (sg.font) fonts[sg.font] = 1; });
     if (L.type === 'crawl' && L.sepImg && p.assets[L.sepImg]) assets[L.sepImg] = p.assets[L.sepImg];
     if (L.tex && L.tex.on && L.tex.kind === 'image' && p.assets[L.tex.asset]) assets[L.tex.asset] = p.assets[L.tex.asset];
@@ -639,8 +646,9 @@ IO.exportTo = function (folder) {
 var Main = {};
 Main.setTool = function (t) {
   App.tool = t;
-  UI.docs.forEach(function (d) { d.body.classList.remove('tool-select', 'tool-text', 'tool-rect', 'tool-ellipse', 'tool-hand'); d.body.classList.add('tool-' + t); });
+  UI.docs.forEach(function (d) { d.body.classList.remove('tool-select', 'tool-text', 'tool-rect', 'tool-ellipse', 'tool-hand', 'tool-pen'); d.body.classList.add('tool-' + t); });
   $$('[data-tool]').forEach(function (b) { b.classList.toggle('on', b.dataset.tool === t); });
+  if (window.Stage && Stage.drawOverlay) Stage.drawOverlay();
 };
 Main.del = function () {
   if (App.selKeys.length) {
@@ -665,7 +673,7 @@ Main.cmds = {
   snapT: function () { App.ui.snap = App.ui.snap === false; $('#snap').checked = App.ui.snap; },
   resetLayout: function () { Dock.reset(); },
   'new': IO.newProject, projects: function () { IO.showStart(); }, open: IO.open, save: function () { IO.save(false); }, saveas: function () { IO.save(true); }, 'export': function () { IO.exportTemplate(); }, exportOnly: function () { IO.exportTemplate(true); },
-  undo: App.undo, redo: App.redo, dup: App.duplicate, dupComp: function () { Panels.duplicateComp(App.compId); }, vercel: function () { Vercel.open(); }, about: function () { Update.about(); }, checkUpdates: function () { Update.check(true); }, updAutoT: function () { Update.setAuto(!Update.auto()); UI.status(Update.auto() ? 'CG Motion checks for updates when it starts.' : 'Checking for updates at start-up is off. Use About > Check for updates.'); }, precomp: App.precompose, del: Main.del,
+  undo: App.undo, redo: App.redo, dup: App.duplicate, dupComp: function () { Panels.duplicateComp(App.compId); }, vercel: function () { Vercel.open(); }, about: function () { Update.about(); }, mcp: function () { Mcp.dialog(); }, tour: function () { Tour.full(); }, whatsNew: function () { Tour.whatsNew(); }, checkUpdates: function () { Update.check(true); }, updAutoT: function () { Update.setAuto(!Update.auto()); UI.status(Update.auto() ? 'CG Motion checks for updates when it starts.' : 'Checking for updates at start-up is off. Use About > Check for updates.'); }, precomp: App.precompose, del: Main.del,
   'null': function () { App.addLayer('null'); },
   bar: function () { App.addBar(); },
   group: function () {
@@ -688,7 +696,7 @@ Main.cmds = {
     App.commit(); App.emit('sel');
     UI.status('Grouped ' + sel.length + ' layer' + (sel.length === 1 ? '' : 's') + ' under "' + G.name + '". Fade, move or scale the group and they follow; tick "Clip the layers inside to a box" to clip them.');
   },
-  table: function () { App.addLayer('table'); }, chart: function () { App.addLayer('chart'); }, crawl: function () { App.addLayer('crawl'); },
+  table: function () { App.addLayer('table'); }, chart: function () { App.addLayer('chart'); }, crawl: function () { App.addLayer('crawl'); }, path: function () { App.addLayer('path'); }, toolPen: function () { Main.setTool(App.tool === 'pen' ? 'select' : 'pen'); },
   repeat: function () {
     var sel = App.selLayers(), c = App.comp();
     if (!sel.length) { UI.status('Select the layers that make up one row (or one column) first.'); return; }
@@ -757,6 +765,8 @@ Main.key = function (e) {
     case 'r': case 'R': Main.setTool('rect'); break;
     case 'o': case 'O': Main.setTool('ellipse'); break;
     case 'h': case 'H': Main.setTool('hand'); break;
+    case 'p': case 'P': Main.setTool(App.tool === 'pen' ? 'select' : 'pen'); break;
+    case 'Enter': if (App.tool === 'pen') { e.preventDefault(); Main.setTool('select'); } break;
     case 'u': case 'U':
       var ls = App.selLayers(), open = ls.some(function (L) { return !App.ui.expanded[L.id]; });
       ls.forEach(function (L) { App.ui.expanded[L.id] = open; });
@@ -811,6 +821,8 @@ Main.init = function () {
   if (window.__noLottie || !window.lottie) UI.status('Lottie player not installed yet - everything else works. Run the installer once to enable Lottie layers.');
   window.__booted = true;
   if (N && N.booted) N.booted();
+  /* the walkthrough: all of it the first time, the new parts after an update (Help > Walkthrough plays it again) */
+  Tour.auto();
   /* look for a newer version on GitHub a few seconds after start-up (About > Check for updates when CG Motion starts) */
   if (N && !window.__test && Update.auto()) setTimeout(function () { Update.check(false); }, 4000);
   Web.start();

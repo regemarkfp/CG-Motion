@@ -37,6 +37,23 @@ A timeline-based editor for CasparCG HTML templates. Free, runs locally, no subs
 
 More in the [user guide](docs/CG%20Motion%20Guide.pdf).
 
+## System requirements
+
+CG Motion runs on Electron 33 (the engine of Chrome). These are guidelines, not benchmarks.
+
+| | Minimum | Recommended |
+|---|---|---|
+| **System** | Windows 10 64-bit, or 64-bit Linux (Ubuntu 18.04 or newer) | Windows 11 or 10 64-bit |
+| **Processor** | 64-bit dual-core (around an Intel i3 / AMD Ryzen 3 from 2015 on) | Quad-core or better (a recent Intel i5 / AMD Ryzen 5) |
+| **Memory** | 4 GB | 8 GB; 16 GB for big image sequences, large Photoshop / Affinity imports or many long compositions |
+| **Graphics** | Integrated graphics with hardware acceleration | A recent integrated or a dedicated GPU, for a smooth preview of blur, glow, textures and many layers |
+| **Disk** | About 500 MB free | An SSD with room for your projects and image sequences |
+| **Screen** | 1366 × 768 | 1920 × 1080 or larger, ideally a second monitor |
+
+- Windows 7 / 8 and 32-bit computers are not supported (current Electron does not run on them). There is no Mac build yet.
+- Building graphics and playing them are separate: the PC that plays the templates on air needs what CasparCG needs (usually more, with an NVIDIA GPU preferred). An exported template is a single HTML page, so CasparCG, OGraf or a browser output does not need CG Motion installed.
+- What uses the most: image sequences, and blur, glow or texture effects on many layers at once. Paths, charts, tables and text are light.
+
 ## Start
 
 ### As a Windows program (.exe)
@@ -149,6 +166,13 @@ Tick **Motion blur** under Effects on a layer. It is blurred along the way it tr
 ## Text, tables, charts and crawls
 
 - **Multiline text:** press Enter in the text, or send `\n` in the CasparCG field (the *Line break code* can be changed). On a text box, *Shrink the text until every line fits the box* makes long text smaller instead of spilling out.
+- **3D layers (1.14.0):** like After Effects, the **3D switch** (the cube beside each layer in the timeline, or *3D layer* in the Inspector) makes a layer 3D: it gets **Position Z** and **X / Y / Z Rotation** (Z is the normal rotation) and a *Perspective* (lower = stronger) – all animatable and mappable to fields like any property, and kept when the switch is off. **Extrude** gives 3D shapes and pictures a solid edge that shows as they turn: *Depth* in pixels and a *Side colour* (fully transparent = a darker copy of the layer itself, so a logo keeps its colours on the edge). It is 3D per layer on a flat surface, not a 3D scene yet: children follow their parent flat, and the selection box in the viewer stays flat.
+- **Expressions and the pick whip (1.15.0):** every property can have a formula, like After Effects. In the timeline, **=** beside a property turns its expression on (the formula goes on the row under it), and the **@ pick whip** links it: drag it onto another layer's property (or onto the layer, for the same property) and it becomes `layer("Wheel").rot` – then add to it, e.g. `layer("Wheel").rot * -2`. The Inspector's *Expressions* section lists them and has *Link a property* for the same without dragging. A formula can use `value` (the keyframed value), `time` (seconds), `frame`, `layer("Name").x`, `self.y`, any data field from CasparCG or RFP Manager, `+ - * / ^`, `min max round clamp`, `sin cos` (degrees), `linear(time, 0, 2, 0, 100)`, `ease()`, `wiggle(2, 20)`, `loop()`, `pingpong()`, `random(0, 10)` and `valueAt(frame)`. Colours and a text layer's text can follow another layer too. Renaming a layer updates the formulas that read it; a formula with a mistake (or layers reading each other in a circle) falls back to the designed value. Formulas are worked out by CG Motion's own small calculator, not JavaScript, so templates stay safe on air.
+- **Paths (1.13.0):** a route or course that draws itself on – for cross-country, road races, cycling, a track walk-through or any line on a map. Layer > New path, or the **Path tool (P)**: click in the viewer to add points over a map or drone photo on a layer below (Enter finishes; drag a point to move it, Alt+click to remove it). **Import route…** reads a GPX track (Strava, Garmin), a KML from Google My Maps or a GeoJSON line: the shape is kept, the points thinned out, the distance shown, and a loop is closed. The line draws on over *Draws on* frames (or keyframe *Drawn to* / *From*), optionally with dashes, a glow and a head dot, over a wider *course* line in its own colour. **Sectors** colour parts of it with labels beside them (one per line: `0-35 #ff2d2d SECTOR 1`), on the outer side, slanted if you like; the labels come in as the line reaches them. A **live marker** (*At %*, -1 = off) with its own label shows where the leader is: map *Marker position*, *Marker label* and *Sectors* to fields and RFP Manager (or CasparCG) moves it on air.
+- **Motion paths (1.13.0):** any layer can ride along a path layer: Inspector > Motion path > *Ride along* picks the path, *Along %* is where it is on it (keyframe it, or *Animate 0 → 100 % from here* does it for you with an ease), and *Turn with the path* points it along the line (its own rotation adds to that). It moves at an even speed along the route, follows the path if you edit or re-import it, and *Along* can be mapped to a field to move it live – a runner icon on the course, a ball on its flight, a bus on its route.
+- **Running clocks (1.12.0):** a text layer whose key ends in `_text` (e.g. `clock_text`) runs by itself on air: it counts on from `clock_ms` while `clock_running` is 1 (down when `clock_dir` is -1), so a race or match clock keeps going smoothly between data updates. With `clock_digits` (1–3) it shows race time with decimals (`9.87`, `1:45.32`, as World Athletics show it), without it `mm:ss`. When only `clock_text` comes, the text is shown as sent.
+- **States for RFP Manager's Visual editor (1.11.0):** an exported template tells RFP Manager how many states NEXT steps through (`window.stateCount()`, its stop markers), so the Visual editor's State dropdown lists them all.
+- **Formatting tags (1.10.0):** a text value can carry `<b>` bold, `<i>` italic, `<u>` underline, `<s>` strike, `<sup>` / `<sub>` and `<br>` (a new line), e.g. `<i>Ruan</i> <b>Osborne</b>` sent from CasparCG, OGraf or RFP Manager (Ctrl+B / Ctrl+I on the selected text there). 1.10.1: `<color=#ff8800>…</color>`, `<size=150>…</size>` (per cent of the line) `<case=upper>…</case>` (upper, lower, title, none) and `<img=https://…>` (a picture in the line, as high as the text) too, as RFP Manager's Visual editor writes them. Only these exact tags turn into formatting; anything else is shown as text, so nothing in the data runs as HTML. Works in text layers, tables and crawls, with letter / word animations and Text styles. When the text or the test data uses `<b>` or `<i>`, the bold and italic faces of the font are added to the project so they travel inside the template. *Formatting tags in the text* in the Inspector turns it off for one layer. From XML data (`<templateData>`), send the tags escaped (`&lt;b&gt;`); JSON and OGraf take them as typed.
 - **Text styles:** split a text at an invisible separator and give every part its own font, weight, italic, size, colour, case, raise (superscript) and text before / after it. The **Name SURNAME (C)** preset turns `John|Smith|C` into a thin italic first name, a bold SURNAME and a small raised (C); send `John|Smith` and the captain mark is left out. Works in text layers, table cells and crawl items.
 - **Table** (toolbar): one row per line with cells split by `|`, or paste straight from Excel, or JSON. Header row, row / alternate fills, lines, column widths and alignment, and rows that fade, slide or drop in one by one. Fill it from CasparCG by ticking *Filled from CasparCG*.
 - **Chart** (toolbar): line (worm, with *Add up the values* for runs per over), bars (manhattan), horizontal bars, double bars for stat comparisons (`Proteas | Australia` then `Fours: 22 | 18`, as two bars from the middle or one split bar per stat), pie and donut. Data is one series per line, `Proteas: 4, 8, 3, 12w` (w = wicket, drawn as a dot), or `Yes: 62` per item for pies and bars. Charts draw on from their In frame, or keyframe *Progress*.
@@ -234,7 +258,27 @@ How the template maps to OGraf:
 | `update()` | `updateAction`. The fields are the data schema, with their defaults; numbers and on/off fields are typed. Table cells and texture settings are not in the form but are still accepted. |
 | Invokes | `customActions`, called by name |
 
-`skipAnimation` jumps straight to the step (or clears at once on stop). The graphic renders in real time only (`supportsNonRealTime: false`); if the renderer's resolution differs from the composition size, the graphic is scaled to fit.
+`skipAnimation` jumps straight to the step (or clears at once on stop). If the renderer's resolution differs from the composition size, the graphic is scaled to fit.
+
+**Clean out (1.16.1).** When a graphic's out has finished, nothing of it stays on screen: the runtime hides the whole graphic with opacity as well as visibility. A picture, mask or matte inside sets its own visibility, which used to show through, so parts stayed after the out. Templates exported before 1.16.1 carry the old runtime: export them again.
+
+**Real time and non-realtime (1.16.0).** The graphic plays live (`supportsRealTime`) and can also be rendered frame by frame to a file (`supportsNonRealTime: true`). Load it with `renderType: "non-realtime"`, give it the whole timeline of actions with `setActionsSchedule` (play, update, stop and custom actions at their times in ms), then ask for each frame with `goToTime`. The graphic replays the schedule on its own clock, a frame at a time at the composition's frame rate, so a frame always looks the same however often or in whatever order it is asked for. Going forward carries on from the last frame, and going back starts again from the beginning. Data glides and running clocks follow that clock too, not the computer's. While loaded this way, the live actions (`playAction` …) answer 400.
+
+### AI assistant (MCP) (1.9)
+
+*Help > AI assistant (MCP)...* lets Claude (or any other [MCP](https://modelcontextprotocol.io) client) build and change graphics in the open project. Tick **Allow AI assistants to connect**; the dialog then shows what to paste:
+
+- **Claude Desktop**: *Settings > Developer > Edit config*, add the `"cg-motion"` entry inside `"mcpServers"`, restart Claude Desktop. It starts `mcp-bridge.js` with CG Motion's own program (no Node.js needed).
+- **Claude Code**: run the `claude mcp add --transport http cg-motion ...` line once.
+- **Other clients**: Streamable HTTP at `http://127.0.0.1:7468/mcp` with the header `Authorization: Bearer <key>`.
+
+The assistant gets these tools: `describe_format` (how projects work), `get_project`, `get_comp`, `list_fields`, `create_comp`, `update_comp` (size, length, stop markers), `open_comp`, `add_layers`, `update_layer` (properties, keyframes, fields, bindings), `delete_layers`, `move_layer`, `set_test_data`, `render_preview` (a still exactly as the exported template shows it, with test data), `create_repeater` (a whole list graphic in one call: row composition, numbered fields, count-up numbers, staggered in and out), `set_invokes` (named actions such as compact or freeHit, with their AMCP commands), `live_test` (play / next / stop / invoke / data updates step by step in the viewer, or on the CasparCG server when you ask for it), `undo` and `save_project`. Every change shows in the editor at once and is one step in Undo; the status bar says what the assistant did.
+
+Safety: the server listens on this computer only (127.0.0.1), wants the key, and refuses web pages (requests with an Origin header). *New key* makes a new one (assistants set up with the old key stop working). It is off until you switch it on, and CG Motion must be open while the assistant works. Settings are in `mcp.json` next to the other settings (`%APPDATA%\cg-motion` on Windows).
+
+### Walkthrough (1.9)
+
+The first time CG Motion starts, a short walkthrough points out the menus, tools, viewer, timeline, inspector, panels and export (it waits until the start screen is closed). *Help > Walkthrough* plays it again any time. After an update, only the steps for the new features play once; *Help > What's new* shows them again. New features get a step in `app/js/tour.js` (`Tour.STEPS`) with `since` set to their version.
 
 ## Shortcuts
 

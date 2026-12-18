@@ -166,6 +166,16 @@ Stage.drawOverlay = function () {
     }
     var an = ts([it.base[4], it.base[5]]);
     s += '<path class="ov-anchor" d="M' + (an[0] - 7) + ' ' + an[1] + 'h14M' + an[0] + ' ' + (an[1] - 7) + 'v14"/><circle class="ov-anchor" cx="' + an[0] + '" cy="' + an[1] + '" r="3.5" fill="none"/>';
+    /* a path's points (1.13.0): drag to move, Alt+click to remove */
+    if (L.type === 'path' && sel.length === 1 && !L.locked && Array.isArray(L.pts)) {
+      var pl = L.pts.map(function (q) { return ts(RT.apply(it.wm, q[0] * it.w, q[1] * it.h)); });
+      if (App.tool === 'pen' && pl.length > 1) s += '<polyline class="ov-sel" fill="none" stroke-dasharray="3 3" points="' + pl.map(function (q) { return q[0].toFixed(1) + ',' + q[1].toFixed(1); }).join(' ') + '"/>';
+      /* an imported route has many points: their handles show while the Path tool is on (or when there are few) */
+      if (App.tool === 'pen' || pl.length <= 40) pl.forEach(function (q, qi) {
+        Stage.handles.push({ x: q[0], y: q[1], kind: 'pt', idx: qi, id: L.id });
+        s += '<circle class="ov-handle" cx="' + q[0].toFixed(1) + '" cy="' + q[1].toFixed(1) + '" r="' + (qi === 0 ? 6 : (pl.length > 40 ? 3 : 4.5)) + '"/>';
+      });
+    }
     if (sel.length === 1 && !L.locked) {
       var mid = function (u, v) { return [(u[0] + v[0]) / 2, (u[1] + v[1]) / 2]; };
       var hs = [[p[0], -1, -1], [mid(p[0], p[1]), 0, -1], [p[1], 1, -1], [mid(p[1], p[2]), 1, 0], [p[2], 1, 1], [mid(p[2], p[3]), 0, 1], [p[3], -1, 1], [mid(p[3], p[0]), -1, 0]];
@@ -279,10 +289,11 @@ Stage.down = function (e) {
     });
     return;
   }
+  if (App.tool === 'pen') { Stage.penDown(pt, sx, sy, e); return; }
   /* select tool */
   for (var i = Stage.handles.length - 1; i >= 0; i--) {
     var hd = Stage.handles[i];
-    if (Math.abs(hd.x - sx) <= 7 && Math.abs(hd.y - sy) <= 7) { Stage.handleDrag(hd, pt, e); return; }
+    if (Math.abs(hd.x - sx) <= 7 && Math.abs(hd.y - sy) <= 7) { if (hd.kind === 'pt') Stage.pointDrag(hd, e); else Stage.handleDrag(hd, pt, e); return; }
   }
   var L = Stage.hit(pt);
   if (!L) {
@@ -479,4 +490,42 @@ Stage.live = function (cmd, arg) {
     pl.updated(ch); pl.startLoop();
     if (window.Panels && Panels.build) Panels.build();
   }
+};
+
+/* ---------- paths (1.13.0) ---------- */
+/* a point in the composition -> 0-1 of a path layer's box */
+Stage.toPath = function (L, pt) {
+  var it = Stage.item(L.id), inv = it && RT.invert(it.wm);
+  if (!inv || !it.w || !it.h) return null;
+  var q = RT.apply(inv, pt[0], pt[1]);
+  return [Math.round(q[0] / it.w * 10000) / 10000, Math.round(q[1] / it.h * 10000) / 10000];
+};
+Stage.pointDrag = function (hd, e) {
+  var L = App.layer(hd.id);
+  if (!L) return;
+  if (e.altKey) { L.pts.splice(hd.idx, 1); App.commit(); Stage.render(); return; }
+  dragLoop(function (ev) {
+    var q = Stage.toPath(L, Stage.toComp(ev));
+    if (q) { L.pts[hd.idx] = q; Stage.render(); }
+  }, function () { App.commit(); });
+};
+/* the path tool: click to add a point to the selected path (or near a point to drag it), or start a new path */
+Stage.penDown = function (pt, sx, sy, e) {
+  var sel = App.selLayers(), L = sel.length === 1 && sel[0].type === 'path' && !sel[0].locked ? sel[0] : null;
+  if (L) {
+    for (var i = Stage.handles.length - 1; i >= 0; i--) {
+      var hd = Stage.handles[i];
+      if (hd.kind === 'pt' && Math.abs(hd.x - sx) <= 7 && Math.abs(hd.y - sy) <= 7) { Stage.pointDrag(hd, e); return; }
+    }
+  } else {
+    var c = App.comp();
+    App.addLayer('path', { pts: [], p: { x: 0, y: 0, ax: 0, ay: 0, w: c.w, h: c.h } });
+    L = App.selLayers()[0];
+    Stage.render();
+    UI.status('New path: click to add points, Enter or Esc when it is done. Drag a point to move it, Alt+click to remove one.');
+  }
+  var q = L && Stage.toPath(L, pt);
+  if (!q) return;
+  L.pts = (L.pts || []).concat([q]);
+  App.commit(); Stage.render();
 };

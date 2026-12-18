@@ -78,7 +78,7 @@ textarea{width:100%;resize:vertical;user-select:text}
 .ov-anchor{stroke:#ff4d6d;stroke-width:1.5}
 #stage-bar{border-top:1px solid #131313;border-bottom:0}
 #zoom-label{width:44px;text-align:center;color:#b1b1b1}
-body.tool-text #stage-wrap{cursor:text}body.tool-rect #stage-wrap,body.tool-ellipse #stage-wrap{cursor:crosshair}
+body.tool-text #stage-wrap{cursor:text}body.tool-rect #stage-wrap,body.tool-ellipse #stage-wrap,body.tool-pen #stage-wrap{cursor:crosshair}
 /* timeline */
 #timeline{display:flex;flex-direction:column;background:#232323}
 #tl-frame{width:60px}
@@ -112,6 +112,7 @@ body.tool-text #stage-wrap{cursor:text}body.tool-rect #stage-wrap,body.tool-elli
 .eye,.lock{width:11px;height:11px;flex:none;cursor:pointer;border:1.5px solid #656565}
 .eye{border-radius:50%}.eye.on{background:#c1c1c1;border-color:#c1c1c1}
 .lock{border-radius:2px}.lock.on{background:#ff9f1a;border-color:#ff9f1a}
+.cube{width:13px;height:13px;flex:none;cursor:pointer;display:inline-flex}.cube svg{width:13px;height:13px;pointer-events:none;fill:none;stroke:#656565;stroke-width:1.3;stroke-linejoin:round}.cube.on svg{stroke:#00ff83;fill:#00ff8330}.cube.off{cursor:default;visibility:hidden}
 .nav{cursor:pointer;color:#b1b1b1;width:10px;text-align:center;flex:none;font-size:14px;line-height:1}
 .kd{width:9px;height:9px;transform:rotate(45deg);border:1.5px solid #757575;flex:none;cursor:pointer}
 .kd.on{background:#f5c542;border-color:#f5c542}
@@ -368,3 +369,26 @@ body.tool-hand #stage-wrap{cursor:grab}body.tool-hand #stage-wrap.panning,#stage
 .af-size{font-variant-numeric:tabular-nums;color:#ccc}
 .af-tag{font-size:11px;padding:1px 6px;border-radius:3px;background:#3a3a3a;color:#bbb;white-space:nowrap}.af-tag.ok{background:#0c3a22;color:#00ff83}
 .af-thumb{width:180px;max-height:46vh;object-fit:contain;background:#fff;border-radius:4px;flex:none}
+.modal.mcp{width:560px;max-height:86vh;overflow:auto}
+.mcp-row{display:grid;grid-template-columns:1fr auto;gap:4px 8px;align-items:start;margin:6px 0}
+.mcp-row .hint{grid-column:1/3;margin:0}
+.mcp-code{margin:0;background:#1b1b1b;border:1px solid #000;border-radius:4px;padding:6px 8px;font:11px/1.45 Consolas,Menlo,monospace;white-space:pre-wrap;word-break:break-all;color:#d8d8d8;max-height:180px;overflow:auto}
+.tour{position:fixed;inset:0;z-index:300;pointer-events:auto}
+.tour-hole{position:fixed;border-radius:6px;box-shadow:0 0 0 2px #00ff83,0 0 0 9999px rgba(0,0,0,.62);transition:left .25s ease,top .25s ease,width .25s ease,height .25s ease;pointer-events:none}
+.tour-card{position:fixed;background:#2e2e2e;border:1px solid #000;border-left:3px solid #00ff83;border-radius:6px;padding:14px 16px;box-shadow:0 10px 30px rgba(0,0,0,.5);display:flex;flex-direction:column;gap:8px;transition:left .25s ease,top .25s ease}
+.tour-k{color:#00ff83;font-size:11px;letter-spacing:.06em;text-transform:uppercase}
+.tour-t{font-size:16px;font-weight:600;color:#fff}
+.tour-x{font-size:13px;line-height:1.5;color:#d0d0d0}
+.tour-b{display:flex;gap:8px;align-items:center;margin-top:4px}.tour-b .grow{flex:1}
+
+/* expressions and the pick whip (1.15.0) */
+.tl-row .exb,.tl-row .whip{flex:none;width:14px;height:14px;line-height:13px;text-align:center;font-size:11px;font-weight:700;color:#6b6b6b;border:1px solid #3a3a3a;border-radius:3px;cursor:pointer;user-select:none}
+.tl-row .exb.on{color:#111;background:#ffb02e;border-color:#ffb02e}
+.tl-row .whip{border-radius:50%;cursor:crosshair}.tl-row .whip:hover{color:#00ff83;border-color:#00ff83}
+.tl-row.expr{padding-left:40px;background:#1a1a1a;gap:6px}
+.tl-row.expr .exl{color:#ffb02e;font-weight:700;flex:none}
+.tl-row.expr input.ex{flex:1;min-width:0;height:18px;font:12px/18px Consolas,Menlo,monospace;color:#ffd590;background:#121212;border:1px solid #333;padding:0 5px}
+.tl-row.expr input.ex.bad{border-color:#ff5050;color:#ff9a9a}
+.tr-row.prop.ex{background:#161616}
+.whip-line{position:fixed;height:2px;background:#00ff83;transform-origin:0 50%;pointer-events:none;z-index:9999;box-shadow:0 0 4px #00ff83}
+.tl-row.whip-to{outline:2px solid #00ff83;outline-offset:-2px}
