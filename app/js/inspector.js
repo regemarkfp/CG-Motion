@@ -425,10 +425,24 @@ Inspector.build = function () {
       App.commit();
     } }));
   }); });
+  /* a 3D layer (its switch here, or the cube in the timeline) gets Position Z and X / Y / Z Rotation, like After Effects */
+  var l3 = L.type !== 'null' && RT.is3d(L);
   section('Transform', [
-    grid([num('x', 'X'), num('y', 'Y'), num('sx', 'Scale X'), num('sy', 'Scale Y'), num('rot', 'Rotation'), num('op', 'Opacity', { min: 0, max: 100 }), num('skx', 'Skew X', { min: -89, max: 89 }), num('sky', 'Skew Y', { min: -89, max: 89 }), num('ax', 'Anchor X'), num('ay', 'Anchor Y')]),
+    L.type === 'null' ? null : full([attr('3D layer', 'check', function () { return RT.is3d(L); }, function (v) { each(function (x) { x.is3d = !!v; }); setTimeout(function () { Inspector.build(); Timeline.build(); }, 0); })]),
+    l3 ? grid([num('x', 'X'), num('y', 'Y'), num('z', 'Z'), num('op', 'Opacity', { min: 0, max: 100 }),
+      num('rx', 'Rot X', { step: 0.5 }), num('ry', 'Rot Y', { step: 0.5 }), num('rot', 'Rot Z', { step: 0.5 }), num('persp', 'Persp.', { min: 50, step: 10 }),
+      num('sx', 'Scale X'), num('sy', 'Scale Y'), num('skx', 'Skew X', { min: -89, max: 89 }), num('sky', 'Skew Y', { min: -89, max: 89 }), num('ax', 'Anchor X'), num('ay', 'Anchor Y')])
+    : grid([num('x', 'X'), num('y', 'Y'), num('sx', 'Scale X'), num('sy', 'Scale Y'), num('rot', 'Rotation'), num('op', 'Opacity', { min: 0, max: 100 }), num('skx', 'Skew X', { min: -89, max: 89 }), num('sky', 'Skew Y', { min: -89, max: 89 }), num('ax', 'Anchor X'), num('ay', 'Anchor Y')]),
     h('div', { class: 'full arow' }, [h('span', { class: 'lbl', text: 'Anchor preset' }), anchorGrid])
   ]);
+  /* extrusion (1.14.0) for 3D shapes and pictures */
+  if (l3 && (L.type === 'shape' || L.type === 'image')) {
+    section('Extrude', [
+      grid([num('ext', 'Depth', { min: 0 })]),
+      full([color('extColor', 'Side colour')]),
+      h('p', { class: 'hint', text: 'A solid edge behind the shape or picture that shows as it turns (Side colour fully transparent = a darker copy of the layer). Lower Perspective = stronger 3D. Children follow the layer flat, not tilted (full 3D comes later).' })
+    ]);
+  }
 
   if (L.type === 'text') {
     var fonts = [];
@@ -477,6 +491,37 @@ Inspector.build = function () {
       Inspector.stylesEditor(L, each, attr, fonts),
       L.box ? null : h('p', { class: 'hint', text: 'Fit width: long text is squeezed to stay inside this many pixels (0 = off). Wrap width: text wraps onto new lines instead.' })
     ]);
+  }
+  /* expressions (1.15.0, After Effects style): a formula per property; the pick whip (@ in the timeline) or Link to here
+     writes layer("Name").prop */
+  if (layers.length === 1) {
+    var exList = Object.keys(L.ex || {}), xprops = App.exprProps(L), others = App.comp().layers.filter(function (x) { return x.id !== L.id; });
+    var linkP = h('select'), linkL = h('select'), linkTP = h('select');
+    xprops.forEach(function (n) { linkP.appendChild(h('option', { value: n, text: n === 'text' ? 'Text' : App.label(L, n) })); });
+    linkL.appendChild(h('option', { value: L.id, text: '(this layer)' }));
+    others.forEach(function (x) { linkL.appendChild(h('option', { value: x.id, text: x.name })); });
+    var fillTP = function () {
+      var T = App.layer(linkL.value) || L, cur = linkTP.value || linkP.value;
+      linkTP.innerHTML = '';
+      App.exprProps(T).forEach(function (n) { linkTP.appendChild(h('option', { value: n, text: n === 'text' ? 'Text' : App.label(T, n) })); });
+      linkTP.value = App.exprProps(T).indexOf(cur) >= 0 ? cur : (App.exprProps(T).indexOf(linkP.value) >= 0 ? linkP.value : App.exprProps(T)[0]);
+    };
+    linkL.addEventListener('change', fillTP); linkP.addEventListener('change', fillTP);
+    if (others.length) linkL.value = others[0].id;
+    fillTP();
+    section('Expressions', exList.map(function (n) {
+      var ok = !String(L.ex[n]).trim() || RT.exprOk(L.ex[n], n);
+      return h('div', { class: 'full' }, [
+        attr((n === 'text' ? 'Text' : App.label(L, n)) + (ok ? '' : '  (mistake: the designed value is used)'), 'textarea', function () { return L.ex[n]; }, function (v) { App.setExpr(L, n, v); }),
+        h('div', { class: 'pbar' }, [h('button', { text: 'Remove', onclick: function () { App.setExpr(L, n, null); App.commit(); Inspector.build(); } })])]);
+    }).concat([
+      h('div', { class: 'sub', text: 'Link a property (pick whip)' }),
+      grid([h('div', { class: 'f' }, [h('label', { text: 'This' }), linkP]), h('div', { class: 'f' }, [h('label', { text: 'follows' }), linkL])]),
+      grid([h('div', { class: 'f' }, [h('label', { text: 'its' }), linkTP]),
+        h('div', { class: 'f' }, [h('button', { class: 'primary', text: 'Link', onclick: function () { var T = App.layer(linkL.value) || L; App.setExpr(L, linkP.value, App.refExpr(T, L, linkTP.value)); App.commit(); Inspector.build(); } }),
+          h('button', { text: 'Formula', title: 'An empty formula for this property', onclick: function () { if (!(L.ex && L.ex[linkP.value] != null)) App.setExpr(L, linkP.value, 'value'); App.commit(); Inspector.build(); } })])]),
+      h('p', { class: 'hint', text: 'Or drag the @ of a property in the timeline onto another layer\'s property. A formula can use value (the keyframed value), time (seconds), frame, layer("Name").x, self.y, any data field, + - * / ^, min max round clamp sin cos linear(time, 0, 2, 0, 100) ease(), and wiggle(2, 20), loop(), pingpong(), random(0, 10), valueAt(frame). E.g. layer("Bar").rot * -1, or value + sin(time * 90) * 20.' })
+    ]));
   }
   /* a motion path (1.13.0): this layer rides along a path layer of the same composition */
   var pathLayers = App.comp().layers.filter(function (x) { return x.type === 'path' && x.id !== L.id; });

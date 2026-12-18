@@ -33,7 +33,7 @@ function natCmp(a, b) { return a.localeCompare(b, undefined, { numeric: true, se
 function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 
 var PROPS = {
-  transform: ['x', 'y', 'ax', 'ay', 'sx', 'sy', 'rot', 'skx', 'sky', 'op'],
+  transform: ['x', 'y', 'z', 'ax', 'ay', 'sx', 'sy', 'rx', 'ry', 'rot', 'skx', 'sky', 'op', 'persp'],
   text: ['fontSize', 'tracking', 'lineHeight', 'color', 'w', 'h', 'bg', 'radius', 'stroke', 'strokeW'],
   shape: ['w', 'h', 'radius', 'fill', 'fill2', 'gradAngle', 'stroke', 'strokeW'],
   image: ['w', 'h'], sequence: ['w', 'h'], lottie: ['w', 'h'], comp: [], 'null': [],
@@ -49,7 +49,7 @@ var LABELS = {
   fontSize: 'Font size', tracking: 'Letter spacing', lineHeight: 'Line height', color: 'Text colour',
   w: 'Width', h: 'Height', radius: 'Corner radius', bg: 'Box colour', fill: 'Fill', fill2: 'Fill 2', gradAngle: 'Gradient angle', stroke: 'Stroke', strokeW: 'Stroke width',
   prog: 'Progress', texOp: 'Texture opacity', texX: 'Texture offset X', texY: 'Texture offset Y', texSc: 'Texture zoom', texRot: 'Texture turn', texBr: 'Texture brightness', texCt: 'Texture contrast', texBlur: 'Texture soften', texHue: 'Texture hue', texSat: 'Texture saturation', mx: 'Mask X', my: 'Mask Y', mw: 'Mask width', mh: 'Mask height', mr: 'Mask radius',
-  trim: 'Start trim', marker: 'Marker position', along: 'Along path',
+  trim: 'Start trim', marker: 'Marker position', along: 'Along path', rx: 'X Rotation', ry: 'Y Rotation', z: 'Position Z', persp: 'Perspective', ext: 'Extrude depth', extColor: 'Extrude colour',
   barVal: 'Bar value', barVal2: 'Bar value 2', barMax: 'Bar maximum', slant: 'Slant',
   blur: 'Blur', bright: 'Brightness', contrast: 'Contrast', sat: 'Saturation', hue: 'Hue', shX: 'Shadow X', shY: 'Shadow Y', shBlur: 'Shadow blur', shColor: 'Shadow colour'
 };
@@ -61,6 +61,8 @@ var App = {
   ui: { expanded: {}, pxf: 6, guides: false, seqWebp: 0.9 }
 };
 
+/* a property's name for this layer: a 3D layer's rotation is its Z Rotation (1.14.0) */
+App.label = function (L, n) { return n === 'rot' && L && RT.is3d(L) ? 'Z Rotation' : LABELS[n]; };
 App.on = function (ev, fn) { (App.listeners[ev] = App.listeners[ev] || []).push(fn); };
 App.emit = function (ev, arg) { (App.listeners[ev] || []).forEach(function (fn) { fn(arg); }); };
 
@@ -129,11 +131,30 @@ App.keyFromName = function (n) { var k = String(n || '').trim().replace(/\s+/g, 
 /* rename a layer; a field that still carries the layer's name (as imported or made) follows the new name */
 App.renameLayer = function (L, name) {
   var old = L.name; L.name = name;
+  /* expressions that read this layer follow its new name (1.15.0) */
+  if (old && name && old !== name) App.project.comps.forEach(function (c) { c.layers.forEach(function (x) {
+    for (var k in (x.ex || {})) x.ex[k] = String(x.ex[k]).split('layer("' + old + '")').join('layer("' + String(name).replace(/"/g, '') + '")');
+  }); });
   if (L.key && name && (L.key === old || L.key === App.keyFromName(old) || /^(field\d*|f\d+)$/i.test(L.key))) {
     var k = App.keyFromName(name);
     if (k && k !== L.key) { L.key = k; return k; }
   }
   return null;
+};
+/* expressions (1.15.0): a formula per property (L.ex[prop]); '' = on but empty, removed = off */
+App.setExpr = function (L, prop, src) {
+  L.ex = L.ex || {};
+  if (src == null) delete L.ex[prop]; else L.ex[prop] = String(src);
+  if (!Object.keys(L.ex).length) delete L.ex;
+};
+App.toggleExpr = function (L, prop) { App.setExpr(L, prop, L.ex && L.ex[prop] != null ? null : 'value'); };
+/* what the pick whip writes: the other layer's property (self.prop for this layer's own) */
+App.refExpr = function (T, L, prop) { return (T === L ? 'self' : 'layer("' + String(T.name).replace(/"/g, '') + '")') + '.' + prop; };
+/* the properties of a layer that can have an expression */
+App.exprProps = function (L) {
+  var l = PROPS.transform.concat(App.typeProps(L), PROPS.mask, PROPS.fx);
+  if (L.type === 'text') l = ['text'].concat(l);
+  return l;
 };
 App.layer = function (id) {
   var ls = App.comp().layers;
@@ -256,6 +277,7 @@ App.freeKey = function (base) {
 /* the animatable properties of a layer's type (a bar graph has its value, maximum, slant and track as well) */
 App.typeProps = function (L) {
   var l = (PROPS[L.type] || []).slice();
+  if (L.type === 'shape' || L.type === 'image') l = l.concat(['ext', 'extColor']);   /* extrusion (1.14.0) */
   if (L.follow) l.push('along');   /* riding a motion path (1.13.0) */
   if (L.type === 'shape' && L.shape === 'bar') l = l.filter(function (n) { return n !== 'gradAngle'; }).concat(['barVal', 'barVal2', 'barMax', 'slant', 'prog', 'bg']);
   return l;
@@ -263,7 +285,7 @@ App.typeProps = function (L) {
 /* everything on a layer that can be mapped to a CasparCG field: [property, label, kind] */
 App.bindable = function (L) {
   var out = [{ k: 'visible', label: 'Visible (on/off)', kind: 'toggle' }];
-  PROPS.transform.concat(App.typeProps(L)).forEach(function (n) { out.push({ k: n, label: LABELS[n], kind: RT.COLOR_PROPS[n] ? 'colour' : 'number' }); });
+  PROPS.transform.concat(App.typeProps(L)).forEach(function (n) { out.push({ k: n, label: App.label(L, n), kind: RT.COLOR_PROPS[n] ? 'colour' : 'number' }); });
   var extra = {
     text: [['font', 'Font name', 'text'], ['weight', 'Font weight', 'text'], ['align', 'Align (left/center/right)', 'text'], ['italic', 'Italic (on/off)', 'toggle'], ['upper', 'Uppercase (on/off)', 'toggle'], ['maxW', 'Fit width', 'number'], ['wrapW', 'Wrap width', 'number'], ['padL', 'Margin left', 'number'], ['padR', 'Margin right', 'number'], ['padT', 'Margin top', 'number'], ['padB', 'Margin bottom', 'number']],
     shape: [['shape', 'Shape (rect/ellipse)', 'text'], ['gradient', 'Gradient (on/off)', 'toggle']],
