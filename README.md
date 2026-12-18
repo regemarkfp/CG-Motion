@@ -258,7 +258,9 @@ How the template maps to OGraf:
 | `update()` | `updateAction`. The fields are the data schema, with their defaults; numbers and on/off fields are typed. Table cells and texture settings are not in the form but are still accepted. |
 | Invokes | `customActions`, called by name |
 
-`skipAnimation` jumps straight to the step (or clears at once on stop). The graphic renders in real time only (`supportsNonRealTime: false`); if the renderer's resolution differs from the composition size, the graphic is scaled to fit.
+`skipAnimation` jumps straight to the step (or clears at once on stop). If the renderer's resolution differs from the composition size, the graphic is scaled to fit.
+
+**Real time and non-realtime (1.16.0).** The graphic plays live (`supportsRealTime`) and can also be rendered frame by frame to a file (`supportsNonRealTime: true`). Load it with `renderType: "non-realtime"`, give it the whole timeline of actions with `setActionsSchedule` (play, update, stop and custom actions at their times in ms), then ask for each frame with `goToTime`. The graphic replays the schedule on its own clock, a frame at a time at the composition's frame rate, so a frame always looks the same however often or in whatever order it is asked for. Going forward carries on from the last frame, and going back starts again from the beginning. Data glides and running clocks follow that clock too, not the computer's. While loaded this way, the live actions (`playAction` …) answer 400.
 
 ### AI assistant (MCP) (1.9)
 
