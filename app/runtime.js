@@ -1387,7 +1387,7 @@
     if (!b) return L;
     if (it.vfid === this.fid) return it.view;
     it.vfid = this.fid;
-    var v = null, data = this.data, now = Date.now(), k;
+    var v = null, data = this.data, now = this.now(), k;
     for (k in b) {
       var bd = b[k];
       if (!bd) continue;
@@ -3079,31 +3079,38 @@
     for (var i = 0; i < ms.length; i++) if (ms[i] > after + 0.0001) return ms[i];
     return null;
   };
+  /* the time in ms for data glides and running clocks: the wall clock, or the virtual clock of non-realtime rendering (1.16.0) */
+  P.now = function () { return this.clock != null ? this.clock : Date.now(); };
+  /* one step of dt seconds: the timelines move, the frame is drawn. 'hidden' when the graphic finished its out. Driven by
+     requestAnimationFrame when live, by the renderer's clock in non-realtime rendering (OGraf goToTime). */
+  P.step = function (dt) {
+    this.wall += dt;
+    var fps = this.rootComp.fps, moved = this.advance(this.main, dt * fps, this.rootComp.loops), id;
+    for (id in this.clocks) {
+      var it = this.all[id], cfps = it && it.sub ? it.sub.comp.fps : fps;
+      if (this.advance(this.clocks[id], dt * cfps, it && it.sub ? it.sub.comp.loops : null)) moved = true;
+    }
+    if (this.main.done && this.ending) {
+      this.ending = false;
+      this.show(false);
+      if (this.opts.onHide) this.opts.onHide();
+      return 'hidden';
+    }
+    if (moved || this.hasFree || this.dirty || this.gliding || this.ticking) { this.ticking = false; this.render(); }
+    else if (this.settle) { this.settle = false; this.render(); }
+    if (this.opts.onFrame) this.opts.onFrame(this.main.time);
+    return 'ok';
+  };
   P.startLoop = function () {
     var self = this;
-    if (this.looping) return;
+    if (this.looping || this.manual) return;       /* manual: something else calls step() (non-realtime rendering) */
     this.looping = true;
     this.lastTs = null;
     function tick(ts) {
       if (!self.shown || self.halted) { self.looping = false; return; }
       var dt = self.lastTs == null ? 0 : Math.min(0.25, (ts - self.lastTs) / 1000);
       self.lastTs = ts;
-      self.wall += dt;
-      var fps = self.rootComp.fps, moved = self.advance(self.main, dt * fps, self.rootComp.loops), id;
-      for (id in self.clocks) {
-        var it = self.all[id], cfps = it && it.sub ? it.sub.comp.fps : fps;
-        if (self.advance(self.clocks[id], dt * cfps, it && it.sub ? it.sub.comp.loops : null)) moved = true;
-      }
-      if (self.main.done && self.ending) {
-        self.ending = false;
-        self.show(false);
-        self.looping = false;
-        if (self.opts.onHide) self.opts.onHide();
-        return;
-      }
-      if (moved || self.hasFree || self.dirty || self.gliding || self.ticking) { self.ticking = false; self.render(); }
-      else if (self.settle) { self.settle = false; self.render(); }
-      if (self.opts.onFrame) self.opts.onFrame(self.main.time);
+      if (self.step(dt) === 'hidden') { self.looping = false; return; }
       root.requestAnimationFrame(tick);
     }
     root.requestAnimationFrame(tick);
@@ -3247,7 +3254,7 @@
     var ms = parseFloat(this.dv(base + '_ms'));
     if (isNaN(ms)) return null;
     var run = /^(1|true|yes|on)$/i.test(String(this.dv(base + '_running') || '')), dir = String(this.dv(base + '_dir') || '1') === '-1' ? -1 : 1;
-    if (run && this.live) { ms += dir * (Date.now() - (this.dataAt || Date.now())); this.ticking = true; }
+    if (run && this.live) { ms += dir * (this.now() - (this.dataAt || this.now())); this.ticking = true; }
     ms = Math.max(0, ms);
     var dg = this.dv(base + '_digits');
     if (dg != null && dg !== '') {
@@ -3259,7 +3266,7 @@
   };
   P.update = function (d) {
     var o = parseData(d), k, ch = {};
-    this.dataAt = Date.now();
+    this.dataAt = this.now();
     for (k in o) { ch[k] = { from: this.data[k], to: o[k] }; this.data[k] = o[k]; }
     if (this.live && this.shown) this.updated(ch);
     this.dirty = true;
