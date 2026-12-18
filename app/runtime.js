@@ -3061,7 +3061,9 @@
   };
   P.show = function (v) {
     this.shown = !!v;
-    if (this.rootEl) this.rootEl.style.visibility = v ? 'visible' : 'hidden';
+    /* 1.16.1: opacity as well – a picture, a mask or a matte inside sets its own visibility: visible, which shows through a
+       hidden parent, so parts of a graphic stayed on screen after its out. A parent's opacity 0 hides everything inside. */
+    if (this.rootEl) { this.rootEl.style.visibility = v ? 'visible' : 'hidden'; this.rootEl.style.opacity = v ? '' : '0'; }
   };
   P.item = function (id) { return this.tree.byId[id] || null; };
 
