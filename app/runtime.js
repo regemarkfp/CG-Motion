@@ -12,9 +12,10 @@
     blur: 0, bright: 100, contrast: 100, sat: 100, hue: 0,
     shX: 0, shY: 4, shBlur: 10, shColor: '#00000080', bg: '#00000000', prog: 100, texOp: 35,
     texX: 0, texY: 0, texSc: 100, texRot: 0, texBr: 100, texCt: 100, texBlur: 0, texHue: 0, texSat: 100,
-    barVal: 60, barVal2: 0, barMax: 100, slant: 0, trim: 0, marker: -1, along: 0
+    barVal: 60, barVal2: 0, barMax: 100, slant: 0, trim: 0, marker: -1, along: 0,
+    rx: 0, ry: 0, z: 0, persp: 1400, ext: 0, extColor: '#00000000'
   };
-  var COLOR_PROPS = { fill: 1, fill2: 1, stroke: 1, color: 1, shColor: 1, bg: 1 };
+  var COLOR_PROPS = { fill: 1, fill2: 1, stroke: 1, color: 1, shColor: 1, bg: 1, extColor: 1 };
   var IDENT = [1, 0, 0, 1, 0, 0];
 
   /* ---------- colour ---------- */
@@ -118,7 +119,7 @@
     if (!o) return baseProp(layer, name, t, project);
     if (o.m === 'add' && !COLOR_PROPS[name]) return baseProp(layer, name, t, project) + o.v;
     if (o.m === 'mul' && !COLOR_PROPS[name]) return baseProp(layer, name, t, project) * o.v;
-    if (o.m === 'expr') return o.f(baseProp(layer, name, t, project));
+    if (o.m === 'expr') return o.f(baseProp(layer, name, t, project), t);
     return o.v;
   }
   function baseProp(layer, name, t, project) {
@@ -155,12 +156,18 @@
      copies) or any other field CasparCG sends. */
   var exprCache = {};
   var EXPR_FN = { min: Math.min, max: Math.max, abs: Math.abs, round: Math.round, floor: Math.floor, ceil: Math.ceil, sqrt: Math.sqrt,
-    clamp: function (x, a, b) { return Math.max(a, Math.min(b, x)); } };
-  var EXPR_VARS = { v: 1, base: 1, n: 1, count: 1, pitch: 1 };
+    clamp: function (x, a, b) { return Math.max(a, Math.min(b, x)); },
+    /* 1.15.0: trigonometry (degrees, like After Effects) and AE's linear / ease remaps */
+    sin: function (d) { return Math.sin(d * Math.PI / 180); }, cos: function (d) { return Math.cos(d * Math.PI / 180); }, tan: function (d) { return Math.tan(d * Math.PI / 180); },
+    atan2: function (y, x) { return Math.atan2(y, x) * 180 / Math.PI; }, pow: Math.pow, log: Math.log, exp: Math.exp,
+    linear: function (x, a, b, c, d) { if (d === undefined) { d = c; c = b; b = a; a = 0; } var u = b === a ? 1 : Math.max(0, Math.min(1, (x - a) / (b - a))); return c + (d - c) * u; },
+    ease: function (x, a, b, c, d) { if (d === undefined) { d = c; c = b; b = a; a = 0; } var u = b === a ? 1 : Math.max(0, Math.min(1, (x - a) / (b - a))); u = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2; return c + (d - c) * u; } };
+  var EXPR_FNE = { wiggle: 1, loop: 1, pingpong: 1, random: 1, valueat: 1 };
+  var EXPR_VARS = { v: 1, base: 1, n: 1, count: 1, pitch: 1, value: 1, time: 1, frame: 1, fps: 1, index: 1 };
   function compileExpr(src) {
     src = String(src == null ? '' : src).replace(/^\s*[A-Za-z_][\w.]*\s*=(?!=)/, '').replace(/\s+$/, '');
     if (exprCache.hasOwnProperty(src)) return exprCache[src];
-    var toks = [], re = /\s*(\d+\.?\d*|\.\d+|[A-Za-z_][\w#]*|<=|>=|==|!=|[-+*\/%^(),?:<>])/g, m, pos = 0, ids = {};
+    var toks = [], re = /\s*(\d+\.?\d*|\.\d+|[A-Za-z_][\w#]*|"[^"]*"|<=|>=|==|!=|[-+*\/%^(),?:<>.])/g, m, pos = 0, ids = {};
     while (pos < src.length) {
       re.lastIndex = pos; m = re.exec(src);
       if (!m || m.index !== pos) { exprCache[src] = null; return null; }
@@ -214,12 +221,28 @@
       if (t === '(') { var e = tern(); need(')'); return e; }
       if (/^[\d.]/.test(t)) { var num = parseFloat(t); return function () { return num; }; }
       if (/^[A-Za-z_]/.test(t)) {
+        /* another layer's property (1.15.0, the pick whip): layer("Name").rot; this layer's own: self.x / thisLayer.x */
+        if (t === 'layer' && toks[i] === '(' && /^"/.test(toks[i + 1] || '') && toks[i + 2] === ')' && toks[i + 3] === '.' && /^[A-Za-z_]/.test(toks[i + 4] || '')) {
+          var rk = '@L:' + toks[i + 1].slice(1, -1) + ':' + toks[i + 4]; i += 5;
+          return function (E) { var x = E(rk); return typeof x === 'number' && isFinite(x) ? x : 0; };
+        }
+        if ((t === 'self' || t === 'thisLayer') && toks[i] === '.' && /^[A-Za-z_]/.test(toks[i + 1] || '')) {
+          var sk = '@S:' + toks[i + 1]; i += 2;
+          return function (E) { var x = E(sk); return typeof x === 'number' && isFinite(x) ? x : 0; };
+        }
         if (eat('(')) {
           var fn = EXPR_FN[t.toLowerCase()], args = [];
+          if (!fn && EXPR_FNE[t.toLowerCase()]) {
+            /* functions that need the layer and time: wiggle, loop, pingpong, random */
+            var fe = '@F:' + t.toLowerCase(), eargs = [];
+            if (!eat(')')) { do { eargs.push(tern()); } while (eat(',')); need(')'); }
+            return function (E) { var vs = []; for (var k = 0; k < eargs.length; k++) vs.push(eargs[k](E)); var x = E(fe, vs); return typeof x === 'number' && isFinite(x) ? x : 0; };
+          }
           if (!fn) throw new Error('fn');
           if (!eat(')')) { do { args.push(tern()); } while (eat(',')); need(')'); }
           return function (E) { var vs = []; for (var k = 0; k < args.length; k++) vs.push(args[k](E)); return fn.apply(null, vs); };
         }
+        if (t === 'PI') return function () { return Math.PI; };
         ids[t] = 1;
         return function (E) { var x = E(t); return typeof x === 'number' && isFinite(x) ? x : 0; };
       }
@@ -467,6 +490,7 @@
       }
       if ((L.type === 'sequence' || L.type === 'lottie' || L.type === 'comp') && L.freeRun) this.hasFree = true;
       if (L.type === 'crawl') this.hasFree = true;
+      it.node = node;
       node.items.push(it);
       node.byId[L.id] = it;
       if (!this.all[L.id]) this.all[L.id] = it;
@@ -1348,18 +1372,18 @@
     it.w = w; it.h = h;
   };
   P.renderComp = function (node, t, wall) {
-    this.curWall = wall;
+    this.curWall = wall; this.curT = t;
     var items = node.items, i;
     for (i = 0; i < items.length; i++) this.renderItem(node, items[i], t, wall);
   };
 
   /* Mapped properties: any property of a layer can take its value from a CasparCG data field.
      Returns the layer itself, or a thin view of it with the mapped values applied. */
-  var BOOLS = { visible: 1, italic: 1, upper: 1, gradient: 1, freeRun: 1, shadow: 1, header: 1, legend: 1, cumul: 1, startFull: 1, fitBox: 1, firstBold: 1, labels: 1, smooth: 1, closed: 1, orient: 1, 'tex.on': 1, 'tex.invert': 1, 'tex.gray': 1, 'tex.maskInv': 1 };
+  var BOOLS = { visible: 1, italic: 1, upper: 1, gradient: 1, freeRun: 1, shadow: 1, header: 1, legend: 1, cumul: 1, startFull: 1, fitBox: 1, firstBold: 1, labels: 1, smooth: 1, closed: 1, orient: 1, is3d: 1, 'tex.on': 1, 'tex.invert': 1, 'tex.gray': 1, 'tex.maskInv': 1 };
   var NUMS = { labelOff: 1, baseW: 1, glow: 1, maxW: 1, wrapW: 1, fps: 1, speed: 1, gap: 1, ymax: 1, anim: 1, stagger: 1, start: 1, end: 1, padL: 1, padR: 1, padT: 1, padB: 1, xStart: 1, ysteps: 1, 'tex.htFrom': 1, 'tex.htTo': 1, 'tex.gFrom': 1, 'tex.gTo': 1, 'tex.count': 1, 'tex.duty': 1, 'tex.reach': 1, 'tex.scale': 1, 'tex.aspect': 1, 'tex.angle': 1, 'tex.speed': 1, 'tex.dir': 1, 'tex.dist': 1, 'tex.period': 1, 'tex.rate': 1, 'tex.amount': 1, 'tex.spin': 1, 'tex.pulse': 1, 'tex.pulseT': 1, 'tex.fadeLen': 1, 'tex.feather': 1 };
   function copyObj(o) { var r = {}, k; for (k in (o || {})) r[k] = o[k]; return r; }
   P.viewOf = function (it) {
-    var L = it.layer, b = L.bind;
+    var L = it.layer, b = L.bind || (L.ex ? {} : null);
     if (!b) return L;
     if (it.vfid === this.fid) return it.view;
     it.vfid = this.fid;
@@ -1405,9 +1429,117 @@
         v[k] = val;
       }
     }
+    /* expressions (1.15.0, After Effects style): a formula per property, which can read other layers' properties
+       (the pick whip writes layer("Name").prop), time, the keyframes (loop, wiggle) and data fields */
+    var ex = L.ex;
+    if (ex) for (k in ex) {
+      var src = ex[k];
+      if (src == null || !String(src).trim()) continue;
+      var pref = /^\s*(?:layer\("([^"]*)"\)|self|thisLayer)\.([A-Za-z_]\w*)\s*$/.exec(src);
+      if (k === 'text') {
+        var tv = pref ? this.refText(it, pref[1], pref[2]) : null;
+        if (tv == null) { var cxt = compileExpr(src); if (!cxt) continue; var nv = exprFn(this, it, 'text', cxt)(0, this.curT || 0); tv = String(Math.round(nv * 100) / 100); }
+        if (!v) v = Object.create(L);
+        v.text = tv; v.key = '';
+        continue;
+      }
+      if (!DEF.hasOwnProperty(k)) continue;
+      if (!v) v = Object.create(L);
+      if (!v.__o) v.__o = {};
+      if (COLOR_PROPS[k]) {
+        if (!pref) continue;
+        v.__o[k] = { m: 'expr', f: (function (pl, me, nm, pr2) { return function (base, t) { var c = pl.refColor(me, nm, pr2, t); return c || base; }; })(this, it, pref[1], pref[2]) };
+        continue;
+      }
+      var cx2 = compileExpr(src);
+      if (!cx2) continue;
+      v.__o[k] = { m: 'expr', f: exprFn(this, it, k, cx2) };
+    }
     it.view = v || L;
     return it.view;
   };
+  /* property names as people write them (After Effects words too) */
+  var PROP_ALIAS = { position: 'x', xposition: 'x', yposition: 'y', zposition: 'z', rotation: 'rot', zrotation: 'rot', xrotation: 'rx', yrotation: 'ry',
+    opacity: 'op', scale: 'sx', scalex: 'sx', scaley: 'sy', width: 'w', height: 'h', anchorx: 'ax', anchory: 'ay', along: 'along', depth: 'z', extrude: 'ext' };
+  function propName(n) { var l = String(n).toLowerCase(); return DEF.hasOwnProperty(n) ? n : (PROP_ALIAS[l] || n); }
+  /* the item of a layer by name: in the same composition first, then anywhere */
+  P.itemByName = function (me, name) {
+    var nd = me.node, i;
+    if (nd) for (i = 0; i < nd.items.length; i++) if (nd.items[i].layer.name === name) return nd.items[i];
+    for (var id in this.all) if (this.all[id].layer.name === name) return this.all[id];
+    return null;
+  };
+  P.refText = function (me, name, prop) {
+    var o = name == null ? me : this.itemByName(me, name);
+    if (!o || o === me && name != null && false) return null;
+    if (prop !== 'text') return null;
+    var OL = o === me ? o.layer : this.viewOf(o);
+    if (OL.key) { var dv0 = this.dv(OL.key); if (dv0 != null) return String(dv0); }
+    return OL.text != null ? String(OL.text) : null;
+  };
+  P.refColor = function (me, name, prop, t) {
+    var o = name == null ? me : this.itemByName(me, name), pn = propName(prop);
+    if (!o || !COLOR_PROPS[pn]) return null;
+    if ((this.xDepth || 0) > 8) return null;
+    this.xDepth = (this.xDepth || 0) + 1;
+    try { return evalProp(o === me ? o.layer : this.viewOf(o), pn, t, this.project); } finally { this.xDepth--; }
+  };
+  /* a compiled formula as a property function: f(the designed value, frame) */
+  function exprFn(pl, me, k, cx) {
+    var seedBase = 0, sid = String(me.layer.id) + k, q;
+    for (q = 0; q < sid.length; q++) seedBase = (seedBase * 31 + sid.charCodeAt(q)) % 100003;
+    return function (base, t) {
+      if ((pl.xDepth || 0) > 8) return base;           /* a loop of layers reading each other stops here */
+      pl.xDepth = (pl.xDepth || 0) + 1;
+      var fps = (me.node && me.node.comp && me.node.comp.fps) || 50, L = me.layer, pr = pl.project;
+      function get(n, args) {
+        if (n === 'value' || n === 'v' || n === 'base') return base;
+        if (n === 'time') return t / fps;
+        if (n === 'frame') return t;
+        if (n === 'fps') return fps;
+        if (n === 'n') return pl.repN == null ? 1 : pl.repN;
+        if (n === 'count') return pl.repCount == null ? 1 : pl.repCount;
+        if (n === 'pitch') return pl.repPitch == null ? 0 : pl.repPitch;
+        if (n === 'index') return me.node ? me.node.items.indexOf(me) + 1 : 1;
+        if (n.charAt(0) === '@') {
+          var parts = n.split(':');
+          if (parts[0] === '@L' || parts[0] === '@S') {
+            var nm = parts[0] === '@L' ? parts.slice(1, -1).join(':') : null, pn = propName(parts[parts.length - 1]);
+            var o = nm == null ? me : pl.itemByName(me, nm);
+            if (!o) return 0;
+            if (pn === 'text') { var tx = pl.refText(me, nm, 'text'); return tx == null ? 0 : parseFloat(String(tx).replace(',', '.')) || 0; }
+            if (!DEF.hasOwnProperty(pn)) return 0;
+            if (o === me && pn === k) return base;
+            return evalProp(o === me ? (me.view || L) : pl.viewOf(o), pn, t, pr);
+          }
+          if (parts[0] === '@F') {
+            var a = args || [], f = parts[1], ks = L.a && L.a[k];
+            if (f === 'wiggle') {
+              var fr = a[0] || 1, amp = a[1] == null ? 10 : a[1], s0 = (a[2] || 0) + seedBase, x = t / fps * fr;
+              var nz = (Math.sin(x * 2.1 + s0) * 0.5 + Math.sin(x * 3.7 + s0 * 1.3) * 0.3 + Math.sin(x * 7.3 + s0 * 0.7) * 0.2);
+              return base + nz * amp;
+            }
+            if (f === 'random') { var r = Math.sin(seedBase + (a[2] || 0) * 7.13) * 43758.5453; r -= Math.floor(r); var lo = a.length > 1 ? a[0] : 0, hi = a.length > 1 ? a[1] : (a.length ? a[0] : 1); return lo + (hi - lo) * r; }
+            if (f === 'valueat') return baseProp(L, k, a[0] || 0, pr);
+            if ((f === 'loop' || f === 'pingpong') && ks && ks.length > 1) {
+              var t0 = ks[0].t, t1 = ks[ks.length - 1].t, span = t1 - t0;
+              if (span <= 0 || t <= t1) return base;
+              var cyc = Math.floor((t - t0) / span), tt = (t - t0) % span;
+              if (f === 'pingpong' && cyc % 2 === 1) tt = span - tt;
+              return baseProp(L, k, t0 + tt, pr);
+            }
+            return base;
+          }
+          return 0;
+        }
+        var fv = parseFloat(pl.dv(n));
+        return isNaN(fv) ? 0 : fv;
+      }
+      try { var r2 = cx.fn(get); return typeof r2 === 'number' && isFinite(r2) ? r2 : base; }
+      catch (e) { return base; }
+      finally { pl.xDepth--; }
+    };
+  }
   /* on air, a mapped value can ease to its new value over a number of frames instead of jumping */
   P.glide = function (it, k, bd, val, now) {
     var n = +bd.glide || 0;
@@ -1970,6 +2102,7 @@
 
     if (!active) {
       it.kt0 = null;
+      if (it.x3 && it.x3.style.display !== 'none') it.x3.style.display = 'none';
       if (it.wrap && !it.grp) { if (it.wc.display !== 'none') { it.wc.display = 'none'; it.wrap.style.display = 'none'; } }
       else S(it, 'display', 'none');
       return;
@@ -2024,7 +2157,66 @@
     else S(it, 'mixBlendMode', blend);
 
     if (it.wrap) { if (it.multi) this.applyMulti(node, it); else this.applyMatte(node, it); }
-    else S(it, 'transform', mcss(it.ew));
+    else {
+      /* 3D on a flat surface (1.14.0): the layer tilts (rotate X / Y) and moves in depth (Z) with its own perspective,
+         around its anchor; shapes and pictures can be extruded (a solid edge behind them) */
+      var t3 = this.tf3d(it, L, ev);
+      S(it, 'transform', mcss(it.ew) + t3.css);
+      this.extrude(it, L, ev, t3, op);
+    }
+  };
+  /* a 3D layer: its 3D switch is on (an older project without the switch: when it has 3D values) */
+  function is3d(L) {
+    if (L.is3d === true || L.is3d === false) return L.is3d;
+    var p = L.p || {}, a = L.a || {};
+    return !!(p.rx || p.ry || p.z || p.ext || a.rx || a.ry || a.z || a.ext);
+  }
+  /* the 3D part of a layer's transform, applied after its 2D matrix (CSS reads it right to left: about the anchor, tilt,
+     then depth and perspective) */
+  P.tf3d = function (it, L, ev) {
+    if (!is3d(L)) return { css: '', on: false };   /* the layer's 3D switch (1.14.0) */
+    var rx = ev('rx'), ry = ev('ry'), z = ev('z'), ext = (L.type === 'shape' || L.type === 'image') ? Math.max(0, ev('ext')) : 0;
+    if (!rx && !ry && !z && !ext) return { css: '', on: false };
+    var ax = it.ax || 0, ay = it.ay || 0, per = Math.max(50, ev('persp'));
+    var pre = ' translate(' + r4(ax) + 'px,' + r4(ay) + 'px) perspective(' + r4(per) + 'px) translateZ(' + r4(z) + 'px) rotateY(' + r4(ry) + 'deg) rotateX(' + r4(rx) + 'deg)';
+    var rr = rx * Math.PI / 180, ra = ry * Math.PI / 180;
+    return { css: pre + ' translate(' + r4(-ax) + 'px,' + r4(-ay) + 'px)', on: true, pre: pre, ax: ax, ay: ay, ext: ext, facing: Math.cos(rr) * Math.cos(ra) };
+  };
+  /* extrusion: copies of the outline stepped back along the layer's own depth, shaded darker towards the back, drawn
+     behind the layer (in front of it when it is turned away) */
+  P.extrude = function (it, L, ev, t3, op) {
+    var el = it.el, x = it.x3;
+    if (!t3.on || !t3.ext || it.wrap) { if (x && x.style.display !== 'none') x.style.display = 'none'; return; }
+    if (!x) { x = it.x3 = document.createElement('div'); x.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;'; x.c = {}; }
+    var par = el.parentNode;
+    if (!par) return;
+    var front = t3.facing < 0;
+    if (front ? x.previousSibling !== el : x.nextSibling !== el) par.insertBefore(x, front ? el.nextSibling : el);
+    x.style.display = el.style.display === 'none' ? 'none' : 'block';
+    x.style.opacity = String(r4(op));
+    var d = t3.ext, n = Math.max(2, Math.min(60, Math.ceil(d / 1.5))), w = r4(it.w), h = r4(it.h), m = mcss(it.ew), post = ' translate(' + r4(-t3.ax) + 'px,' + r4(-t3.ay) + 'px)';
+    var auto = parseColor(ev('extColor'))[3] === 0, look = '', img = null;
+    if (L.type === 'image') {
+      img = el.querySelector('img');
+      var src = img && img.getAttribute('src');
+      if (!src) { x.innerHTML = ''; return; }
+      var fit = L.fit || 'contain', msz = fit === 'fill' ? '100% 100%' : fit;
+      look = auto ? 'IMG|' + src + '|' + fit : 'background:' + css(ev('extColor')) + ';-webkit-mask-image:url("' + src.replace(/"/g, '%22') + '");mask-image:url("' + src.replace(/"/g, '%22') + '");-webkit-mask-size:' + msz + ';mask-size:' + msz + ';-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-position:center;mask-position:center;';
+    } else {
+      look = 'background:' + (auto ? (el.style.background || el.style.backgroundColor || '#888') : css(ev('extColor'))) + ';border-radius:' + (el.style.borderRadius || '0') + ';' + (it.c.cp ? '-webkit-clip-path:' + it.c.cp + ';clip-path:' + it.c.cp + ';' : '');
+    }
+    var sig = [n, d, w, h, m, t3.pre, look, front].join('|');
+    if (x.c.sig === sig) return;
+    x.c.sig = sig;
+    var out = '', k;
+    for (k = n; k >= 1; k--) {
+      var dz = -d * k / n, shade = auto ? r4(0.7 - 0.3 * k / n) : r4(1 - 0.35 * k / n);
+      var tf = m + t3.pre + ' translateZ(' + r4(dz) + 'px)' + post;
+      var st = 'position:absolute;left:0;top:0;width:' + w + 'px;height:' + h + 'px;transform-origin:0 0;transform:' + tf + ';filter:brightness(' + shade + ');';
+      if (look.indexOf('IMG|') === 0) out += '<img src="' + look.split('|')[1].replace(/"/g, '&quot;') + '" style="' + st + 'object-fit:' + (L.fit || 'contain') + ';">';
+      else out += '<div style="' + st + look.replace(/"/g, "'") + '"></div>';
+    }
+    x.innerHTML = front ? out.split(/(?=<(?:div|img) )/).reverse().join('') : out;
   };
 
   /* ---------- textures: a pattern laid over a layer's background (grain, scan lines, carbon, a picture of your own...) ---------- */
@@ -3096,6 +3288,6 @@
   root.CGRuntime = {
     Player: Player, evalProp: evalProp, DEF: DEF, COLOR_PROPS: COLOR_PROPS, parseColor: parseColor, toHex: toHex, css: css,
     bezier: bezier, easeCurve: easeCurve, matteSpecs: matteSpecs, baseProp: baseProp, BOOLS: BOOLS, NUMS: NUMS, normColor: normColor, swatchColor: swatchColor, resolveSrc: resolveSrc, mul: mul, invert: invert, apply: apply, translate: translate,
-    texTile: texTile, TEX_CSS: TEX_CSS, updKey: updKey, UPD_CH: UPD_CH, installFonts: installFonts, parseData: parseData, bindCaspar: bindCaspar, parseTable: parseTable, parseSeries: parseSeries, parseDual: parseDual, cellFields: cellFields, cellMap: cellMap, pathLine: pathLine, pathAt: pathAt, parseSectors: parseSectors, routeFromGeo: routeFromGeo, TEX_PREVIEW: TEX_PREVIEW, TEXF: TEXF, TEXP: TEXP, compileExpr: compileExpr, exprFields: exprFields
+    texTile: texTile, TEX_CSS: TEX_CSS, updKey: updKey, UPD_CH: UPD_CH, installFonts: installFonts, parseData: parseData, bindCaspar: bindCaspar, parseTable: parseTable, parseSeries: parseSeries, parseDual: parseDual, cellFields: cellFields, cellMap: cellMap, is3d: is3d, PROP_ALIAS: PROP_ALIAS, exprOk: function (src, prop) { if (prop === 'text' || COLOR_PROPS[prop]) return /^\s*(?:layer\("[^"]*"\)|self|thisLayer)\.[A-Za-z_]\w*\s*$/.test(src) || (prop === 'text' && !!compileExpr(src)); return !!compileExpr(src); }, pathLine: pathLine, pathAt: pathAt, parseSectors: parseSectors, routeFromGeo: routeFromGeo, TEX_PREVIEW: TEX_PREVIEW, TEXF: TEXF, TEXP: TEXP, compileExpr: compileExpr, exprFields: exprFields
   };
 })(typeof window !== 'undefined' ? window : this);
